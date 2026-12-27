@@ -10,6 +10,10 @@ struct ContentView: View {
                     Label("รถของฉัน", systemImage: "bicycle")
                 }
 
+            CarPlayStyleView()
+                .tabItem {
+                    Label("แดชบอร์ด", systemImage: "rectangle.split.2x1.fill")
+                }
             MapHUDView()
                 .tabItem {
                     Label("แผนที่ HUD", systemImage: "map.fill")
