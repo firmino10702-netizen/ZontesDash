@@ -1,6 +1,6 @@
 import Foundation
 import Network
-import NetworkExtension
+import UIKit
 
 /// จัดการเชื่อมต่อ Wi-Fi หน้าปัดรถ และบังคับให้ NWConnection ส่งข้อมูลผ่าน Wi-Fi interface เท่านั้น
 /// เพื่อให้ 4G/5G บน iPhone ยังคงใช้งานแผนที่และอินเทอร์เน็ตได้พร้อมกัน
@@ -15,34 +15,22 @@ final class DashWiFiManager: ObservableObject {
     private let queue = DispatchQueue(label: "local.zontesdash.wifi-stream", qos: .userInteractive)
 
     /// เชื่อมต่อ Wi-Fi หน้าปัดรถจากค่าที่สแกน QR ได้
-    func joinBikeWiFi(ssid: String, password: String) {
+    func copyPasswordAndOpenWiFiSettings(ssid: String, password: String) {
         guard !ssid.isEmpty else {
             wifiStatus = "กรุณาสแกน QR หรือระบุชื่อ Wi-Fi"
             return
         }
-        wifiStatus = "กำลังเชื่อมต่อ \(ssid)..."
-
-        let config = password.isEmpty
-            ? NEHotspotConfiguration(ssid: ssid)
-            : NEHotspotConfiguration(ssid: ssid, passphrase: password, isWEP: false)
-        config.joinOnce = false
-
-        NEHotspotConfigurationManager.shared.apply(config) { [weak self] error in
-            Task { @MainActor in
-                if let error {
-                    let nsError = error as NSError
-                    // Already associated (error code 13) ถือว่าเชื่อมต่อแล้ว
-                    if nsError.domain == NEHotspotConfigurationErrorDomain && nsError.code == 13 {
-                        self?.wifiStatus = "เชื่อมต่อ \(ssid) อยู่แล้ว"
-                    } else {
-                        self?.wifiStatus = "ต่อ Wi-Fi ไม่สำเร็จ: \(error.localizedDescription)"
-                    }
-                } else {
-                    self?.wifiStatus = "เชื่อมต่อ \(ssid) สำเร็จ"
-                }
-            }
+        if !password.isEmpty {
+            UIPasteboard.general.string = password
+            wifiStatus = "ก๊อปรหัส \(ssid) แล้ว แตะชื่อ Wi-Fi รถในหน้า Settings แล้ววางรหัส"
+        } else {
+            wifiStatus = "เปิดหน้า Settings แล้วแตะชื่อ Wi-Fi \(ssid)"
+        }
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
         }
     }
+
 
     /// เปิดช่องทาง TCP/UDP ออกทาง Wi-Fi interface ไปยังจอ TFT
     func connectStreamSocket(host: String, port: UInt16, useUDP: Bool) {
@@ -102,3 +90,4 @@ final class DashWiFiManager: ObservableObject {
         streamStatus = "หยุดอยู่"
     }
 }
+    
