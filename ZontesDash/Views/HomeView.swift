@@ -65,9 +65,9 @@ struct HomeView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    store.wifi.joinBikeWiFi(ssid: store.config.wifiSSID, password: store.config.wifiPassword)
+                    store.wifi.copyPasswordAndOpenWiFiSettings(ssid: store.config.wifiSSID, password: store.config.wifiPassword)
                 } label: {
-                    Label("ต่อ Wi-Fi", systemImage: "wifi.circle.fill")
+                    Label("ก๊อปรหัส & เปิด Wi-Fi", systemImage: "wifi.circle.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
