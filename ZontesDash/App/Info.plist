@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleDisplayName</key>
+    <string>ZontesDash</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key>
+    <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>NSCameraUsageDescription</key>
+    <string>ใช้กล้องเพื่อสแกน QR Code เชื่อมต่อ Wi-Fi หน้าปัดรถ Zontes</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>ใช้ Bluetooth เพื่อเชื่อมต่อระบบควบคุมรถ PKE และเซ็นเซอร์ TPMS</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>ใช้ตำแหน่งที่ตั้งสำหรับแผนที่นำทาง ความเร็ว และจับคู่ Wi-Fi หน้าปัด</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>ใช้ตำแหน่งที่ตั้งขณะล็อกหน้าจอเพื่อให้แผนที่นำทางและสตรีมทำงานต่อเนื่อง</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>ใช้เครือข่ายท้องถิ่นเพื่อส่งภาพขึ้นหน้าปัด TFT และดึงไฟล์จากกล้อง DVR</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoads</key>
+        <true/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+        <string>bluetooth-central</string>
+        <string>audio</string>
+    </array>
+</dict>
+</plist>
