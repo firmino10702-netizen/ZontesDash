@@ -94,7 +94,7 @@ struct HomeView: View {
                 Spacer()
                 Text(store.ble.connectedDeviceName ?? "ยังไม่เชื่อม")
                     .font(.caption)
-                    .foregroundStyle(store.ble.connectedDeviceName == nil ? .secondary : .green)
+                    .foregroundStyle(store.ble.connectedDeviceName == nil ? Color.secondary : Color.green)
             }
 
             Text(store.ble.stateText)
