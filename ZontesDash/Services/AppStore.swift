@@ -26,7 +26,7 @@ final class AppStore: ObservableObject {
     let wifi = DashWiFiManager()
     let ble = ZontesBLEManager()
     let dvr = DVRClient()
-    let location = LocationHUDManager()
+    var location = LocationHUDManager()
     let encoder = H264StreamEncoder()
     private let keepAlive = BackgroundKeepAlive()
 
