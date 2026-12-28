@@ -52,7 +52,8 @@ final class AppStore: ObservableObject {
         ]
         self.currentOdometerKm = storeDefaults.double(forKey: "current_odo_v1")
 
-        encoder.onEncodedNALUnit = { [weak self] nalData, _ in
+        encoder.onEncodedAU = { [weak self] au in
+            let nalData = au.annexBData
             guard let self else { return }
             Task { @MainActor in
                 // จุดต่อสำหรับแปะ TFT Frame Header ก่อนส่งจริง (แก้ตามผลจาก tools/zt_probe.py)
@@ -126,12 +127,7 @@ final class AppStore: ObservableObject {
             if config.keepAliveWhenLocked {
                 keepAlive.start()
             }
-            encoder.configure(
-                width: config.streamWidth,
-                height: config.streamHeight,
-                fps: config.streamFPS,
-                bitrateMbps: config.streamBitrateMbps
-            )
+            try? encoder.reconfigureAndStart(H264StreamConfig(width: config.streamWidth, height: config.streamHeight, fps: Int32(config.streamFPS), bitrateBps: Int(config.streamBitrateMbps * 1_000_000)))
             wifi.refreshLocalIP()
             if let ip = EventLogger.wifiIPv4Address() {
                 let octets = ip.split(separator: ".")
