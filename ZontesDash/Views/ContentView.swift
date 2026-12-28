@@ -1,3 +1,4 @@
+import UIKit
 //
 //  ContentView.swift
 //  ZontesDash — เลย์เอาต์สไตล์แอปเก่า + ฟอนต์ Sarabun ทั้งแอป + ป้ายเวอร์ชันจาก Bundle.main
@@ -326,6 +327,7 @@ struct ZontesBikeScreenTabView: View {
                             .font(.sarabun(18, weight: .bold))
                             .foregroundColor(.white)
                         Spacer()
+                        Button("คัดลอกบันทึก") { UIPasteboard.general.string = hub.pxcSession.exportText }
                         Button("ล้าง") { hub.recentPXCLogs.removeAll() }
                             .font(.sarabun(14, weight: .semibold))
                             .foregroundColor(ZontesOldAppTheme.accentBlue)
