@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-struct HomeView: View {
+struct LegacyHomeView: View {
     @EnvironmentObject private var store: AppStore
     @ObservedObject private var pxc = PXCSession.shared
     @State private var showScanner = false
