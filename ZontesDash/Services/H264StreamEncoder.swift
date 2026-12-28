@@ -1,8 +1,8 @@
 //
 //  H264StreamEncoder.swift
 //  ZontesDash — VideoToolbox H.264 Annex-B Encoder for PXC (Zontes 368G ETC 2026)
-//  รองรับ: คุมขนาด IDR < 16KB, กัน error -12903 (kVTInvalidSessionErr) ไม่ log ซ้ำรัว,
-//         Pixel Check, ColorBars Test Pattern และอ่านเลขเวอร์ชันจาก Bundle.main อัตโนมัติ
+//  Baseline ตรง OpenCfMoto: Baseline 3.1, 30fps, 2.5Mbps, everyIDR, keep SEI, no AUD
+//  พร้อมสวิตช์ทดลอง: normalizeNALRefIDC3 (27/28/25 -> 67/68/65), VUI BT.709, Test Pattern
 //
 
 import Foundation
@@ -12,7 +12,7 @@ import CoreVideo
 import CoreGraphics
 import UIKit
 
-// MARK: - Bundle Version Helper (อ่านจาก Info.plist อัตโนมัติ ห้ามเขียนเลขตายตัว)
+// MARK: - Bundle Version Helper (อ่านจาก Info.plist อัตโนมัติ ไม่เขียนเลขตายตัว)
 
 public extension Bundle {
     var zontesShortVersion: String {
@@ -31,15 +31,14 @@ public extension Bundle {
 // MARK: - Encoder Modes & Config
 
 public enum H264AUDMode: String, CaseIterable {
-    case none              // ไม่ใส่ AUD (OpenCfMoto default)
-    case universal09F0     // 00 00 00 01 09 F0
-    case picTypeSpecific   // IDR -> 09 10, P-frame -> 09 30
-    case fixed0910         // 00 00 00 01 09 10
+    case none
+    case universal09F0
+    case fixed0910
 }
 
 public enum H264SPSPPSMode: String, CaseIterable {
-    case firstFrameOnly    // ส่ง SPS+PPS เฉพาะ IDR แรก เพื่อกันดีโคดเดอร์จอบางรุ่นค้างเมื่อเจอ SPS+PPS ซ้ำที่เฟรม 31
-    case everyIDR          // แปะ SPS+PPS หน้าทุก IDR
+    case everyIDR          // ตรงสเปก OpenCfMoto & fake-dash (ค่าเริ่มต้น)
+    case firstFrameOnly
 }
 
 public struct H264StreamConfig: Equatable {
@@ -47,37 +46,39 @@ public struct H264StreamConfig: Equatable {
     public var height: Int32
     public var fps: Int32
     public var bitrateBps: Int
-    public var quality: Float
     public var keyframeIntervalFrames: Int
     public var stripSEI: Bool
-    public var audMode: H264AUDMode
     public var spsPpsMode: H264SPSPPSMode
-    public var maxWarningAUBytes: Int
+    public var audMode: H264AUDMode
+    /// เปิดเพื่อเติม VUI color tags (BT.709) ใน SPS ให้ใกล้เคียง known-good
+    public var tagVUIBT709: Bool
+    /// เปิดเพื่อปรับหัว NAL ของ SPS/PPS/IDR จาก nal_ref_idc=1 (27/28/25) เป็น nal_ref_idc=3 (67/68/65)
+    public var normalizeNALRefIDC3: Bool
     public var enableFileDump: Bool
 
     public init(
         width: Int32 = 1088,
         height: Int32 = 448,
         fps: Int32 = 30,
-        bitrateBps: Int = 1_000_000,       // 1.0 Mbps เพื่อคุม IDR ให้อยู่ราว 8-14KB
-        quality: Float = 0.55,
-        keyframeIntervalFrames: Int = 30,
-        stripSEI: Bool = true,
+        bitrateBps: Int = 2_500_000,       // คืนค่า 2.5 Mbps ตาม OpenCfMoto
+        keyframeIntervalFrames: Int = 30,  // IDR ทุก 1 วินาที
+        stripSEI: Bool = false,            // ไม่ตัด SEI ตาม OpenCfMoto
+        spsPpsMode: H264SPSPPSMode = .everyIDR,
         audMode: H264AUDMode = .none,
-        spsPpsMode: H264SPSPPSMode = .firstFrameOnly,
-        maxWarningAUBytes: Int = 16_384,
+        tagVUIBT709: Bool = false,
+        normalizeNALRefIDC3: Bool = false,
         enableFileDump: Bool = false
     ) {
         self.width = width
         self.height = height
         self.fps = fps
         self.bitrateBps = bitrateBps
-        self.quality = quality
         self.keyframeIntervalFrames = keyframeIntervalFrames
         self.stripSEI = stripSEI
-        self.audMode = audMode
         self.spsPpsMode = spsPpsMode
-        self.maxWarningAUBytes = maxWarningAUBytes
+        self.audMode = audMode
+        self.tagVUIBT709 = tagVUIBT709
+        self.normalizeNALRefIDC3 = normalizeNALRefIDC3
         self.enableFileDump = enableFileDump
     }
 }
@@ -91,7 +92,7 @@ public struct H264AccessUnit {
     public let annexBData: Data
     public let timestamp: CFAbsoluteTime
 
-    /// แพ็กเป็นก้อนเดียว [size i32 LE][Annex-B AU] สำหรับตอบ cmd114 บนพอร์ต 10920
+    /// ตรง OpenCfMoto: raw [size i32 LE][H.264 Annex-B AU]
     public func buildPXC10920Packet() -> Data {
         var packet = Data(capacity: 4 + annexBData.count)
         var sizeLE = Int32(annexBData.count).littleEndian
@@ -101,7 +102,7 @@ public struct H264AccessUnit {
     }
 }
 
-// MARK: - Built-in Color Bars Test Pattern
+// MARK: - Color Bars Test Pattern (มีเลขเวอร์ชันจาก Bundle.main)
 
 public enum H264TestPatternGenerator {
     public static func makeColorBarsPixelBuffer(width: Int, height: Int, frameIndex: Int) -> CVPixelBuffer? {
@@ -146,9 +147,9 @@ public enum H264TestPatternGenerator {
         }
 
         let box = CGRect(
-            x: CGFloat(width) * 0.20,
+            x: CGFloat(width) * 0.18,
             y: CGFloat(height) * 0.28,
-            width: CGFloat(width) * 0.60,
+            width: CGFloat(width) * 0.64,
             height: CGFloat(height) * 0.44
         )
         ctx.setFillColor(UIColor.black.withAlphaComponent(0.84).cgColor)
@@ -158,7 +159,7 @@ public enum H264TestPatternGenerator {
         ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: 1, y: -1)
 
-        let title = "ZONTES TEST \(Bundle.main.zontesVersionDisplay)"
+        let title = "ZONTES \(Bundle.main.zontesVersionDisplay)"
         let sub = "FRAME #\(frameIndex)  •  \(width)x\(height)"
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.monospacedSystemFont(ofSize: 34, weight: .bold),
@@ -182,7 +183,6 @@ public final class H264StreamEncoder {
     public private(set) var config: H264StreamConfig
     public var onEncodedAU: ((H264AccessUnit) -> Void)?
     public var onDiagnosticLog: ((String) -> Void)?
-    /// แจ้ง PXCSession เมื่อเกิด error ร้ายแรง (เช่น -12903 kVTInvalidSessionErr) เพื่อหยุดลูป render ทันที
     public var onFatalError: ((OSStatus) -> Void)?
 
     private var session: VTCompressionSession?
@@ -193,15 +193,12 @@ public final class H264StreamEncoder {
     private var checkedFirstPixelBuffer: Bool = false
     private var dumpHandle: FileHandle?
 
-    // กัน log error ซ้ำรัว
     private var lastLoggedErrorStatus: OSStatus? = nil
     private var suppressedErrorCount: Int = 0
-    private var lastSizeWarnTime: CFAbsoluteTime = 0
 
     private static let startCode = Data([0x00, 0x00, 0x00, 0x01])
     private static let aud09F0 = Data([0x00, 0x00, 0x00, 0x01, 0x09, 0xF0])
     private static let aud0910 = Data([0x00, 0x00, 0x00, 0x01, 0x09, 0x10])
-    private static let aud0930 = Data([0x00, 0x00, 0x00, 0x01, 0x09, 0x30])
 
     public var isEncodingActive: Bool {
         stateLock.lock()
@@ -246,7 +243,6 @@ public final class H264StreamEncoder {
             ])
         }
 
-        // ตั้งค่า Baseline 3.1 + คุมขนาด IDR ไม่ให้พุ่งเกิน 16KB
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_3_1)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CAVLC)
@@ -254,12 +250,17 @@ public final class H264StreamEncoder {
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: config.fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: config.bitrateBps))
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_Quality, value: NSNumber(value: config.quality))
 
-        // บีบหน้าต่าง DataRateLimits เป็น 0.25 วิ เพื่อไม่ให้โควตาสะสมจน IDR เฟรม 31 บวมเป็น 25KB
-        let quarterSecBytes = max(12_000, config.bitrateBps / 8 / 4)
-        let rateLimits: [NSNumber] = [NSNumber(value: quarterSecBytes), NSNumber(value: 0.25)]
+        // คุม CBR ใกล้เคียงต้นแบบ OpenCfMoto (2.5Mbps)
+        let bytesPerSec = config.bitrateBps / 8
+        let rateLimits: [NSNumber] = [NSNumber(value: bytesPerSec), NSNumber(value: 1)]
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: rateLimits as CFArray)
+
+        if config.tagVUIBT709 {
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_TransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_YCbCrMatrix, value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        }
 
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: config.keyframeIntervalFrames))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 1.0))
@@ -278,10 +279,9 @@ public final class H264StreamEncoder {
         checkedFirstPixelBuffer = false
         lastLoggedErrorStatus = nil
         suppressedErrorCount = 0
-        lastSizeWarnTime = 0
         stateLock.unlock()
 
-        onDiagnosticLog?("ENC [\(Bundle.main.zontesVersionDisplay)] \(config.width)x\(config.height) @\(config.fps)fps \(config.bitrateBps/1000)kbps q=\(config.quality) aud=\(config.audMode.rawValue) spsPps=\(config.spsPpsMode.rawValue)")
+        onDiagnosticLog?("ENC [\(Bundle.main.zontesVersionDisplay)] \(config.width)x\(config.height) @\(config.fps)fps \(config.bitrateBps/1000)kbps spsPps=\(config.spsPpsMode.rawValue) stripSEI=\(config.stripSEI) refIDC3=\(config.normalizeNALRefIDC3) vui709=\(config.tagVUIBT709) aud=\(config.audMode.rawValue)")
     }
 
     public func stop() {
@@ -300,7 +300,6 @@ public final class H264StreamEncoder {
         if suppressed > 0, let err = lastErr {
             onDiagnosticLog?("ENC stopped (suppressed \(suppressed) repeated errors of status=\(err))")
         }
-
         if let s = old {
             VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(s)
@@ -308,7 +307,6 @@ public final class H264StreamEncoder {
         try? handle?.close()
     }
 
-    /// ส่ง CVPixelBuffer เข้าเข้ารหัส (ไม่ทำงานหาก encoder หยุดแล้ว และหยุดทันทีหากเจอ -12903)
     public func encode(pixelBuffer: CVPixelBuffer, forceKeyFrame: Bool = false) {
         stateLock.lock()
         guard isRunning, let vt = session else {
@@ -344,7 +342,6 @@ public final class H264StreamEncoder {
             sourceFrameRefcon: UnsafeMutableRawPointer(bitPattern: idx),
             infoFlagsOut: nil
         )
-
         if status != noErr {
             handleEncodeError(status, frameIndex: idx)
         }
@@ -361,16 +358,13 @@ public final class H264StreamEncoder {
             lastLoggedErrorStatus = status
             suppressedErrorCount = 0
         }
-        if isFatal {
-            isRunning = false
-        }
+        if isFatal { isRunning = false }
         stateLock.unlock()
 
         if !isDuplicate {
             let tag = (status == kVTInvalidSessionErr) ? "kVTInvalidSessionErr (-12903)" : "status=\(status)"
             onDiagnosticLog?("ENC error \(tag) at frame #\(frameIndex)\(isFatal ? " -> halting encoder" : "")")
         }
-
         if isFatal {
             stop()
             onFatalError?(status)
@@ -384,24 +378,15 @@ public final class H264StreamEncoder {
         let w = CVPixelBufferGetWidth(buffer)
         let h = CVPixelBufferGetHeight(buffer)
         let fmt = CVPixelBufferGetPixelFormatType(buffer)
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else {
-            onDiagnosticLog?("PIXEL CHECK: baseAddress=nil (\(w)x\(h))")
-            return
-        }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return }
         let bpr = CVPixelBufferGetBytesPerRow(buffer)
         let ptr = base.assumingMemoryBound(to: UInt8.self)
-        var nonDark = 0
-        var samples = 0
-        var sumLuma = 0
-        let stepY = max(1, h / 16)
-        let stepX = max(1, w / 32)
+        var nonDark = 0, samples = 0, sumLuma = 0
+        let stepY = max(1, h / 16), stepX = max(1, w / 32)
         for y in stride(from: 0, to: h, by: stepY) {
             for x in stride(from: 0, to: w, by: stepX) {
                 let off = y * bpr + x * 4
-                let b = Int(ptr[off])
-                let g = Int(ptr[off + 1])
-                let r = Int(ptr[off + 2])
-                let luma = (r * 3 + g * 6 + b) / 10
+                let luma = (Int(ptr[off + 2]) * 3 + Int(ptr[off + 1]) * 6 + Int(ptr[off])) / 10
                 sumLuma += luma
                 if luma > 12 { nonDark += 1 }
                 samples += 1
@@ -418,7 +403,6 @@ public final class H264StreamEncoder {
         guard let refcon = refcon else { return }
         let encoder = Unmanaged<H264StreamEncoder>.fromOpaque(refcon).takeUnretainedValue()
         let frameIndex = sourceFrameRefCon.map { Int(bitPattern: $0) } ?? 0
-
         if status != noErr {
             encoder.handleEncodeError(status, frameIndex: frameIndex)
             return
@@ -436,17 +420,11 @@ public final class H264StreamEncoder {
 
         switch config.audMode {
         case .none: break
-        case .universal09F0:
-            annexB.append(Self.aud09F0)
-            nalTypes.append(9)
-        case .picTypeSpecific:
-            annexB.append(isKey ? Self.aud0910 : Self.aud0930)
-            nalTypes.append(9)
-        case .fixed0910:
-            annexB.append(Self.aud0910)
-            nalTypes.append(9)
+        case .universal09F0: annexB.append(Self.aud09F0); nalTypes.append(9)
+        case .fixed0910: annexB.append(Self.aud0910); nalTypes.append(9)
         }
 
+        // 1) แปะ SPS(7) + PPS(8) หน้าทุก IDR ตาม OpenCfMoto / fake-dash
         var includeParamSets = false
         var shouldLogHex = false
         if isKey {
@@ -457,11 +435,7 @@ public final class H264StreamEncoder {
                 shouldLogHex = true
             }
             stateLock.unlock()
-
-            switch config.spsPpsMode {
-            case .firstFrameOnly: includeParamSets = firstTime
-            case .everyIDR: includeParamSets = true
-            }
+            includeParamSets = (config.spsPpsMode == .everyIDR) || firstTime
         }
 
         if includeParamSets, let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) {
@@ -479,8 +453,11 @@ public final class H264StreamEncoder {
                     parameterSetPointerOut: &ptr, parameterSetSizeOut: &size,
                     parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil
                 ) == noErr, let ptr = ptr, size > 0 {
-                    let nal = Data(bytes: ptr, count: size)
+                    var nal = Data(bytes: ptr, count: size)
                     let nalType = nal[0] & 0x1F
+                    if config.normalizeNALRefIDC3 && (nalType == 7 || nalType == 8) {
+                        nal[0] = 0x60 | nalType // 0x27 -> 0x67, 0x28 -> 0x68
+                    }
                     annexB.append(Self.startCode)
                     annexB.append(nal)
                     nalTypes.append(nalType)
@@ -493,6 +470,7 @@ public final class H264StreamEncoder {
             }
         }
 
+        // 2) แปลง AVCC -> Annex-B
         guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
         var totalLength = 0
         var dataPtr: UnsafeMutablePointer<Int8>?
@@ -507,39 +485,42 @@ public final class H264StreamEncoder {
             memcpy(&nalLenBE, basePtr.advanced(by: offset), 4)
             let nalLen = Int(CFSwapInt32BigToHost(nalLenBE))
             offset += 4
-
             guard nalLen > 0, offset + nalLen <= totalLength else { break }
             let nalStart = basePtr.advanced(by: offset)
-            let nalType = UInt8(bitPattern: nalStart.pointee) & 0x1F
+            let firstByte = UInt8(bitPattern: nalStart.pointee)
+            let nalType = firstByte & 0x1F
 
             if !(config.stripSEI && nalType == 6) {
                 annexB.append(Self.startCode)
-                annexB.append(UnsafeBufferPointer(
-                    start: UnsafeRawPointer(nalStart).assumingMemoryBound(to: UInt8.self),
-                    count: nalLen
-                ))
+                if config.normalizeNALRefIDC3 && nalType == 5 {
+                    var patchedFirst: UInt8 = 0x65 // 0x25 -> 0x65
+                    annexB.append(&patchedFirst, count: 1)
+                    if nalLen > 1 {
+                        annexB.append(UnsafeBufferPointer(
+                            start: UnsafeRawPointer(nalStart.advanced(by: 1)).assumingMemoryBound(to: UInt8.self),
+                            count: nalLen - 1
+                        ))
+                    }
+                } else {
+                    annexB.append(UnsafeBufferPointer(
+                        start: UnsafeRawPointer(nalStart).assumingMemoryBound(to: UInt8.self),
+                        count: nalLen
+                    ))
+                }
                 nalTypes.append(nalType)
             }
             offset += nalLen
         }
 
         guard !annexB.isEmpty else { return }
-
-        let now = CFAbsoluteTimeGetCurrent()
-        if annexB.count > config.maxWarningAUBytes && (now - lastSizeWarnTime) >= 2.0 {
-            lastSizeWarnTime = now
-            onDiagnosticLog?("SIZE_WARN frame=\(frameIndex) size=\(annexB.count)B > \(config.maxWarningAUBytes)B")
-        }
-        if let handle = dumpHandle {
-            try? handle.write(contentsOf: annexB)
-        }
+        if let handle = dumpHandle { try? handle.write(contentsOf: annexB) }
 
         let au = H264AccessUnit(
             frameIndex: frameIndex,
             isKeyFrame: isKey,
             nalTypes: nalTypes,
             annexBData: annexB,
-            timestamp: now
+            timestamp: CFAbsoluteTimeGetCurrent()
         )
         onEncodedAU?(au)
     }
