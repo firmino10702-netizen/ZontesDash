@@ -14,42 +14,42 @@ import Security
 
 // MARK: - 1. Verified AT Frame Models
 
-public struct ZontesATFrame: Equatable, Identifiable {
-    public let id = UUID()
-    public let prefix: String        // "*AT" หรือ "*BT"
-    public let pkeID: String         // ค่า <PKE> ที่มากับเฟรม
-    public let group: String         // เช่น "10"
-    public let command: String       // เช่น "001", "008"
-    public let arguments: [String]   // ช่องถัดจาก command
+struct ZontesATFrame: Equatable, Identifiable {
+    let id = UUID()
+    let prefix: String        // "*AT" หรือ "*BT"
+    let pkeID: String         // ค่า <PKE> ที่มากับเฟรม
+    let group: String         // เช่น "10"
+    let command: String       // เช่น "001", "008"
+    let arguments: [String]   // ช่องถัดจาก command
 
     /// แสดงผลใน log แบบปิดบัง <PKE> เพื่อไม่ให้ข้อมูลระบุรถหลุด
-    public var redactedSummary: String {
+    var redactedSummary: String {
         let argPart = arguments.isEmpty ? "" : "," + arguments.joined(separator: ",")
         return "\(prefix),<PKE>,\(group),\(command)\(argPart)#"
     }
 }
 
-public struct ZontesPKEQuery10008Result: Equatable {
-    public let hex8: String          // ค่า <hex8> 8 ตัวอักษร (4 ไบต์) ที่รถตอบกลับมา
-    public let rawField1: String     // เช่น "124" (รอเทียบค่าจริงที่รถก่อนฟันธงว่าเป็นแรงดัน 12.4V)
-    public let rawField2: String     // เช่น "1" (รอเทียบสถานะจริงที่รถ)
-    public let receivedAt: Date
+struct ZontesPKEQuery10008Result: Equatable {
+    let hex8: String          // ค่า <hex8> 8 ตัวอักษร (4 ไบต์) ที่รถตอบกลับมา
+    let rawField1: String     // เช่น "124" (รอเทียบค่าจริงที่รถก่อนฟันธงว่าเป็นแรงดัน 12.4V)
+    let rawField2: String     // เช่น "1" (รอเทียบสถานะจริงที่รถ)
+    let receivedAt: Date
 }
 
 // MARK: - 2. ASCII Framer & MTU Stream Reassembler
 
-public final class ZontesPKEATStreamParser {
+final class ZontesPKEATStreamParser {
     private var buffer = ""
     private let maxBufferLength = 4096
 
-    public init() {}
+    init() {}
 
-    public func reset() {
+    func reset() {
         buffer.removeAll(keepingCapacity: false)
     }
 
     /// ประกอบเฟรมคำสั่งขาออก *BT,<PKE>,<group>,<cmd>[,<args...>]#
-    public static func buildBTCommand(pkeID: String, group: String, command: String, args: [String] = []) -> Data {
+    static func buildBTCommand(pkeID: String, group: String, command: String, args: [String] = []) -> Data {
         var parts = ["*BT", pkeID, group, command]
         parts.append(contentsOf: args)
         let frame = parts.joined(separator: ",") + "#"
@@ -57,7 +57,7 @@ public final class ZontesPKEATStreamParser {
     }
 
     /// ป้อนข้อมูลจาก BLE Notify (รองรับการตัดแบ่งหลายแพ็กเก็ตตาม MTU) แล้วคืนรายการเฟรมที่จบด้วย '#'
-    public func append(notificationData: Data) -> [ZontesATFrame] {
+    func append(notificationData: Data) -> [ZontesATFrame] {
         guard let chunk = String(data: notificationData, encoding: .utf8), !chunk.isEmpty else {
             return []
         }
@@ -98,18 +98,18 @@ public final class ZontesPKEATStreamParser {
 
 // MARK: - 3. Secure MCU 32-Hex (16-Byte) Keychain Store (Zero-Logging)
 
-public final class ZontesMCUKeyStore {
+final class ZontesMCUKeyStore {
     private let service = "com.zontesdash.pke.mcukey"
     private let account = "zontes_368g_mcu_hex32"
 
-    public init() {}
+    init() {}
 
-    public func hasKey() -> Bool {
+    func hasKey() -> Bool {
         (try? loadKeyData()) != nil
     }
 
     /// บันทึกคีย์ MCU hex 32 ตัว (16 ไบต์) ลง Keychain โดยไม่ลงบันทึกค่าคีย์
-    public func saveHex32Key(_ hex32: String) throws {
+    func saveHex32Key(_ hex32: String) throws {
         let trimmed = hex32.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count == 32, let data = Self.decodeHex(trimmed), data.count == 16 else {
             throw NSError(domain: "ZontesMCUKeyStore", code: -1, userInfo: [
@@ -138,7 +138,7 @@ public final class ZontesMCUKeyStore {
         }
     }
 
-    public func loadKeyData() throws -> Data {
+    func loadKeyData() throws -> Data {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -156,7 +156,7 @@ public final class ZontesMCUKeyStore {
         return data
     }
 
-    public func deleteKey() {
+    func deleteKey() {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -180,32 +180,32 @@ public final class ZontesMCUKeyStore {
 
 // MARK: - 4. Bridge Protocol สำหรับต่อเข้า ZontesBLEManager เดิม
 
-public protocol ZontesPKEBLEWriter: AnyObject {
+protocol ZontesPKEBLEWriter: AnyObject {
     var isPKEConnected: Bool { get }
     func writePKEATFrame(_ data: Data) throws
 }
 
 // MARK: - 5. Main PKE AT Client (เฉพาะเฟรมที่ยืนยันแล้ว)
 
-public struct ZontesPKELogLine: Identifiable {
-    public let id = UUID()
-    public let timeText: String
-    public let direction: String // "TX", "RX", "SYS"
-    public let text: String
+struct ZontesPKELogLine: Identifiable {
+    let id = UUID()
+    let timeText: String
+    let direction: String // "TX", "RX", "SYS"
+    let text: String
 }
 
 @MainActor
-public final class ZontesPKEATClient: ObservableObject {
+final class ZontesPKEATClient: ObservableObject {
     /// รหัส <PKE> ของรถ (กรอกหรือดึงจากอุปกรณ์ BLE ของผู้ใช้เอง ห้ามฝังค่าเฉพาะคัน)
-    @Published public var pkeIdentifier: String = ""
-    @Published public private(set) var isHandshakeVerified: Bool = false
-    @Published public private(set) var lastQuery10008: ZontesPKEQuery10008Result? = nil
-    @Published public private(set) var hasMCUKey: Bool = false
-    @Published public private(set) var logs: [ZontesPKELogLine] = []
-    @Published public var lastError: String? = nil
+    @Published var pkeIdentifier: String = ""
+    @Published private(set) var isHandshakeVerified: Bool = false
+    @Published private(set) var lastQuery10008: ZontesPKEQuery10008Result? = nil
+    @Published private(set) var hasMCUKey: Bool = false
+    @Published private(set) var logs: [ZontesPKELogLine] = []
+    @Published var lastError: String? = nil
 
     /// ปุ่มควบคุมยังปิดทั้งหมดจนกว่าจะจับรหัสคำสั่งจริงจากรถ/แอปเก่าได้
-    public let isControlCommandsUnlocked: Bool = false
+    let isControlCommandsUnlocked: Bool = false
 
     private weak var bleWriter: ZontesPKEBLEWriter?
     private let parser = ZontesPKEATStreamParser()
@@ -217,16 +217,16 @@ public final class ZontesPKEATClient: ObservableObject {
         return df
     }()
 
-    public init(bleWriter: ZontesPKEBLEWriter? = nil) {
+    init(bleWriter: ZontesPKEBLEWriter? = nil) {
         self.bleWriter = bleWriter
         self.hasMCUKey = keyStore.hasKey()
     }
 
-    public func attachBLEWriter(_ writer: ZontesPKEBLEWriter) {
+    func attachBLEWriter(_ writer: ZontesPKEBLEWriter) {
         self.bleWriter = writer
     }
 
-    public func saveMCUKeyFromHex32(_ hex32: String) {
+    func saveMCUKeyFromHex32(_ hex32: String) {
         do {
             try keyStore.saveHex32Key(hex32)
             hasMCUKey = true
@@ -237,7 +237,7 @@ public final class ZontesPKEATClient: ObservableObject {
         }
     }
 
-    public func clearMCUKey() {
+    func clearMCUKey() {
         keyStore.deleteKey()
         hasMCUKey = false
         appendLog(dir: "SYS", text: "ลบคีย์ MCU ออกจาก Keychain แล้ว")
@@ -245,13 +245,13 @@ public final class ZontesPKEATClient: ObservableObject {
 
     // MARK: Verified Command 1 — *BT,<PKE>,10,001,7#
 
-    public func sendHandshake10001_7() {
+    func sendHandshake10001_7() {
         sendVerifiedCommand(group: "10", command: "001", args: ["7"])
     }
 
     // MARK: Verified Command 2 — *BT,<PKE>,10,008#
 
-    public func sendStatusQuery10008() {
+    func sendStatusQuery10008() {
         sendVerifiedCommand(group: "10", command: "008", args: [])
     }
 
@@ -285,7 +285,7 @@ public final class ZontesPKEATClient: ObservableObject {
 
     // MARK: BLE Notification Entry Point (เรียกจาก ZontesBLEManager didUpdateValueFor)
 
-    public func handleBLENotification(_ data: Data) {
+    func handleBLENotification(_ data: Data) {
         let frames = parser.append(notificationData: data)
         for frame in frames {
             appendLog(dir: "RX", text: frame.redactedSummary)
@@ -293,7 +293,7 @@ public final class ZontesPKEATClient: ObservableObject {
         }
     }
 
-    public func handleBLEDisconnected() {
+    func handleBLEDisconnected() {
         parser.reset()
         isHandshakeVerified = false
         appendLog(dir: "SYS", text: "BLE ตัดการเชื่อมต่อ — รีเซ็ตสถานะ handshake")
@@ -337,14 +337,14 @@ public final class ZontesPKEATClient: ObservableObject {
 
 // MARK: - 6. SwiftUI View (ปุ่มล็อกปิดไว้จนกว่าจะมีรหัสจริง + แสดงเวอร์ชันจาก Bundle)
 
-public struct ZontesPKEATView: View {
+struct ZontesPKEATView: View {
     @ObservedObject var client: ZontesPKEATClient
 
-    public init(client: ZontesPKEATClient) {
+    init(client: ZontesPKEATClient) {
         self.client = client
     }
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(spacing: 14) {
                 headerCard
