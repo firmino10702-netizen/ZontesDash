@@ -3,6 +3,7 @@ import UIKit
 
 struct HomeView: View {
     @EnvironmentObject private var store: AppStore
+    @ObservedObject private var pxc = PXCSession.shared
     @State private var showScanner = false
     @State private var showEventLog = false
     @State private var scanBanner: String?
@@ -63,9 +64,18 @@ struct HomeView: View {
                     .font(.headline)
                 Spacer()
                 Circle()
-                    .fill(store.wifi.isConnected ? Color.green : Color.secondary)
+                    .fill(pxc.framesSent > 0 ? Color.green : Color.secondary)
                     .frame(width: 10, height: 10)
             }
+            HStack(spacing: 8) {
+                Circle().fill(pxc.framesSent > 0 ? Color.green : (pxc.isRunning ? Color.orange : Color.gray)).frame(width: 12, height: 12)
+                Text(pxc.framesSent > 0 ? "เชื่อมต่อสำเร็จ · ส่งภาพแล้ว \(pxc.framesSent) เฟรม" : (pxc.isRunning ? "กำลังเชื่อมต่อ… \(pxc.stage)" : "ยังไม่เชื่อมต่อจอ"))
+                    .font(.headline)
+            }
+            Button(pxc.isRunning ? "หยุดเซสชันจอ" : "เชื่อมต่อจอเลย") {
+                if pxc.isRunning { pxc.stop() } else { pxc.start(host: store.config.tftHost) }
+            }
+            .buttonStyle(.borderedProminent)
 
             if let scanBanner {
                 Text(scanBanner)
