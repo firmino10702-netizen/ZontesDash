@@ -170,14 +170,13 @@ struct HomeView: View {
                 .buttonStyle(.bordered)
 
                 Button {
-                    // Placeholder byte frame: เปลี่ยนเป็นคำสั่งจริงของ PKE หลังแกะโปรโตคอล
-                    store.ble.sendRawCommand(Data([0xAA, 0x55, 0x01, 0x00]), aesKey16: store.config.pkeAESKey16)
+                    // ปิดไว้: ห้ามส่งคำสั่งเดาใส่รถ จนกว่าจะมีกุญแจ PKE และโปรโตคอลจริง
                 } label: {
-                    Label("ทดสอบคำสั่ง", systemImage: "bolt.fill")
+                    Label("คำสั่งรถ (รอคีย์)", systemImage: "lock.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
-                .disabled(store.ble.connectedDeviceName == nil)
+                .disabled(true)
             }
         }
         .padding()
