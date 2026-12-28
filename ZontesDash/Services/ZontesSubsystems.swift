@@ -180,23 +180,14 @@ public final class ZontesAppHub: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
 
-    public init(
-        pxcSession: PXCSession = PXCSession(),
-        pkeClient: ZontesPKEATClient = ZontesPKEATClient()
-    ) {
-        self.pxcSession = pxcSession
-        self.pkeClient = pkeClient
+    public init() {
+        self.pxcSession = PXCSession.shared
+        self.pkeClient = ZontesPKEATClient()
         self.rearCamera = ZontesRearCameraManager()
         self.tpms = ZontesTPMSManager()
         self.handlebar = ZontesHandlebarController()
         self.vehicleInfo = ZontesVehicleInfoStore()
 
-        self.pxcSession.onStreamStateChanged = { [weak self] active, count in
-            Task { @MainActor in
-                self?.isPXCStreaming = active
-                self?.framesSentCount = count
-            }
-        }
 
         self.pxcSession.onLog = { [weak self] line in
             Task { @MainActor in
