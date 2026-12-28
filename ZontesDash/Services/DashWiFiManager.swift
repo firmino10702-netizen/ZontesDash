@@ -10,11 +10,14 @@ final class DashWiFiManager: ObservableObject {
     @Published var streamStatus: String = "หยุดอยู่"
     @Published var isConnected: Bool = false
     @Published var bytesSent: Int64 = 0
+    @Published var localWiFiIP: String = "ไม่พบ (ไม่ได้เกาะ Wi-Fi?)"
+    private var timeoutTask: Task<Void, Never>?
 
     private var connection: NWConnection?
     private let queue = DispatchQueue(label: "local.zontesdash.wifi-stream", qos: .userInteractive)
 
-    /// เชื่อมต่อ Wi-Fi หน้าปัดรถจากค่าที่สแกน QR ได้
+    /// ก๊อปรหัส Wi-Fi รถที่ผู้ใช้กรอกเองลง Clipboard แล้วเปิดหน้า Settings
+    /// ให้ผู้ใช้แตะเชื่อม Wi-Fi หน้าปัดรถเอง (Free Apple ID ใช้สิทธิ์เชื่อมอัตโนมัติไม่ได้)
     func copyPasswordAndOpenWiFiSettings(ssid: String, password: String) {
         guard !ssid.isEmpty else {
             wifiStatus = "กรุณาสแกน QR หรือระบุชื่อ Wi-Fi"
@@ -31,10 +34,16 @@ final class DashWiFiManager: ObservableObject {
         }
     }
 
-
     /// เปิดช่องทาง TCP/UDP ออกทาง Wi-Fi interface ไปยังจอ TFT
+    func refreshLocalIP() {
+        localWiFiIP = EventLogger.wifiIPv4Address() ?? "ไม่พบ (ไม่ได้เกาะ Wi-Fi?)"
+        EventLogger.shared.log("IP Wi-Fi ของ iPhone (en0): \(localWiFiIP)")
+    }
+
     func connectStreamSocket(host: String, port: UInt16, useUDP: Bool) {
         disconnectStreamSocket()
+        refreshLocalIP()
+        EventLogger.shared.log("เริ่มต่อสตรีมไป \(host):\(port) (\(useUDP ? "UDP" : "TCP"))")
 
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             streamStatus = "Port ไม่ถูกต้อง"
@@ -52,12 +61,19 @@ final class DashWiFiManager: ObservableObject {
                 switch state {
                 case .preparing:
                     self?.streamStatus = "กำลังเชื่อมจอ \(host):\(port)..."
+                case .waiting(let err):
+                    self?.streamStatus = "รอเส้นทางเครือข่าย: \(err.localizedDescription)"
+                    EventLogger.shared.log("สตรีมรอเส้นทาง: \(err.localizedDescription)")
                 case .ready:
+                    self?.timeoutTask?.cancel()
                     self?.isConnected = true
                     self?.streamStatus = "พร้อมส่งภาพ (\(useUDP ? "UDP" : "TCP"))"
+                    EventLogger.shared.log("สตรีมเชื่อมสำเร็จ \(host):\(port)")
                 case .failed(let err):
+                    self?.timeoutTask?.cancel()
                     self?.isConnected = false
-                    self?.streamStatus = "เชื่อมไม่สำเร็จ: \(err.localizedDescription)"
+                    self?.streamStatus = "เชื่อมไม่สำเร็จ: \(Self.describe(err))"
+                    EventLogger.shared.log("สตรีมล้มเหลว \(host):\(port): \(Self.describe(err))")
                 case .cancelled:
                     self?.isConnected = false
                     self?.streamStatus = "ตัดการเชื่อมต่อแล้ว"
@@ -69,6 +85,29 @@ final class DashWiFiManager: ObservableObject {
 
         connection = conn
         conn.start(queue: queue)
+        timeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, let self, !self.isConnected else { return }
+            self.streamStatus = "หมดเวลา 5 วินาที เชื่อม \(host):\(port) ไม่ได้ (IP/พอร์ตน่าจะผิด หรือจอไม่ตอบ)"
+            EventLogger.shared.log("สตรีมหมดเวลา 5 วินาทีที่ \(host):\(port)")
+            self.connection?.cancel()
+            self.connection = nil
+        }
+    }
+
+    private static func describe(_ err: NWError) -> String {
+        switch err {
+        case .posix(let code):
+            switch code {
+            case .ECONNREFUSED: return "ปลายทางปฏิเสธการเชื่อมต่อ (พอร์ตปิดหรือไม่มีบริการนี้)"
+            case .ETIMEDOUT: return "หมดเวลา ปลายทางไม่ตอบ"
+            case .EHOSTUNREACH: return "ไปไม่ถึงปลายทาง (คนละวงเครือข่ายหรือ IP ผิด)"
+            case .ENETUNREACH: return "ไม่มีเส้นทางเครือข่าย (ยังไม่ได้เกาะ Wi-Fi รถ?)"
+            default: return "POSIX \(code.rawValue): \(err.localizedDescription)"
+            }
+        default:
+            return err.localizedDescription
+        }
     }
 
     /// ส่งข้อมูลดิบ (เช่น H.264 Annex-B พร้อม Header ของจอ TFT)
@@ -84,10 +123,10 @@ final class DashWiFiManager: ObservableObject {
     }
 
     func disconnectStreamSocket() {
+        timeoutTask?.cancel()
         connection?.cancel()
         connection = nil
         isConnected = false
         streamStatus = "หยุดอยู่"
     }
 }
-    

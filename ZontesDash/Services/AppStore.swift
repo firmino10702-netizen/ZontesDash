@@ -19,6 +19,8 @@ final class AppStore: ObservableObject {
     @Published var maintenanceItems: [MaintenanceItem] {
         didSet { save(maintenanceItems, key: maintenanceKey) }
     }
+    @Published var lastRawQR: String = ""
+    @Published var lastRawQRFields: [String] = []
     @Published var currentOdometerKm: Double {
         didSet { defaults.set(currentOdometerKm, forKey: odoKey) }
     }
@@ -58,12 +60,25 @@ final class AppStore: ObservableObject {
     /// Parse QR format ทั้งแบบมาตรฐาน WIFI:T:WPA;S:SSID;P:PASS;; และแบบ JSON ทั่วไป
     func applyScannedQR(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        lastRawQR = trimmed
+        EventLogger.shared.log("สแกน QR ได้: \(trimmed)")
+        // รูปแบบเฉพาะจอ Zontes/Carbit: 5 ช่องคั่นด้วยเซมิโคลอน เก็บดิบไว้เทียบก่อน ยังไม่ตีความเป็น SSID/รหัส
+        let parts = trimmed.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
+        if parts.count == 5, !trimmed.hasPrefix("WIFI:") {
+            lastRawQRFields = parts
+            for (index, field) in parts.enumerated() {
+                EventLogger.shared.log("QR ช่อง [\(index)] = \(field)")
+            }
+            return true
+        }
+        lastRawQRFields = []
         if trimmed.hasPrefix("WIFI:") {
             let ssid = Self.extractField(prefix: "S:", in: trimmed)
             let pass = Self.extractField(prefix: "P:", in: trimmed)
             if let ssid, !ssid.isEmpty {
                 config.wifiSSID = ssid
                 config.wifiPassword = pass ?? ""
+                EventLogger.shared.log("QR Wi-Fi มาตรฐาน SSID=\(ssid)")
                 return true
             }
         }

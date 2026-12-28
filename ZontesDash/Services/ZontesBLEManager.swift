@@ -2,11 +2,21 @@ import CommonCrypto
 import CoreBluetooth
 import Foundation
 
+struct DiscoveredBLEDevice: Identifiable {
+    let id: UUID
+    let name: String
+    let rssi: Int
+    let serviceUUIDs: [String]
+    let manufacturerHex: String
+}
+
 /// จัดการ Bluetooth Low Energy สำหรับระบบ PKE (ล็อก/ปลดล็อก/เบาะ/ฝาถัง) และสแกนเซ็นเซอร์ TPMS
 @MainActor
 final class ZontesBLEManager: NSObject, ObservableObject {
     @Published var stateText: String = "รอเปิด Bluetooth"
     @Published var discoveredNames: [String] = []
+    @Published var discoveredDevices: [DiscoveredBLEDevice] = []
+    @Published var scanAll: Bool = true
     @Published var connectedDeviceName: String?
     @Published var frontTireBar: Double?
     @Published var rearTireBar: Double?
@@ -37,9 +47,11 @@ final class ZontesBLEManager: NSObject, ObservableObject {
         }
 
         discoveredNames.removeAll()
+        discoveredDevices.removeAll()
         peripherals.removeAll()
-        stateText = "กำลังค้นหาอุปกรณ์..."
-        let filter = targetServiceUUID.map { [$0] }
+        stateText = scanAll ? "กำลังสแกน BLE ทั้งหมด..." : "กำลังค้นหาอุปกรณ์..."
+        EventLogger.shared.log("เริ่มสแกน BLE (scanAll=\(scanAll))")
+        let filter = scanAll ? nil : targetServiceUUID.map { [$0] }
         central.scanForPeripherals(withServices: filter, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
     }
 
@@ -114,10 +126,27 @@ extension ZontesBLEManager: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         let name = peripheral.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? ""
-        guard !name.isEmpty else { return }
+        let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map(\.uuidString) ?? []
+        let manufacturerHex = (advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)?
+            .map { String(format: "%02X", $0) }.joined() ?? ""
 
         Task { @MainActor in
-            if !discoveredNames.contains(name) {
+            if !scanAll && name.isEmpty { return }
+            let device = DiscoveredBLEDevice(
+                id: peripheral.identifier,
+                name: name.isEmpty ? "(ไม่มีชื่อ)" : name,
+                rssi: RSSI.intValue,
+                serviceUUIDs: serviceUUIDs,
+                manufacturerHex: manufacturerHex
+            )
+            if let index = discoveredDevices.firstIndex(where: { $0.id == device.id }) {
+                discoveredDevices[index] = device
+            } else {
+                discoveredDevices.append(device)
+                EventLogger.shared.log("เจอ BLE: \(device.name) RSSI=\(device.rssi) services=\(serviceUUIDs.joined(separator: ",")) mfr=\(manufacturerHex)")
+            }
+            discoveredDevices.sort { $0.rssi > $1.rssi }
+            if !name.isEmpty && !discoveredNames.contains(name) {
                 discoveredNames.append(name)
             }
             peripherals[peripheral.identifier] = peripheral
@@ -135,6 +164,7 @@ extension ZontesBLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             connectedDeviceName = peripheral.name ?? "Zontes BLE"
             stateText = "เชื่อมต่อ \(connectedDeviceName ?? "") แล้ว"
+            EventLogger.shared.log("เชื่อม BLE สำเร็จ: \(connectedDeviceName ?? "")")
             peripheral.discoverServices(targetServiceUUID.map { [$0] })
         }
     }
