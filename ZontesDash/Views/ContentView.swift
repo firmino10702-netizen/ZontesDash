@@ -6,6 +6,7 @@
 
 import SwiftUI
 import AVKit
+import UIKit
 
 // MARK: - 1. Tab Definition (5 แท็บ ปุ่มกลางคือ "จอรถ" วงกลมฟ้าใหญ่ยื่นขึ้น)
 
@@ -323,6 +324,9 @@ struct ZontesBikeScreenTabView: View {
                             .font(.system(size: 18, weight: .bold))
                             .foregroundColor(.white)
                         Spacer()
+                        Button("คัดลอกบันทึก") { UIPasteboard.general.string = hub.pxcSession.exportText }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(ZontesOldAppTheme.accentBlue)
                         Button("ล้าง") { hub.recentPXCLogs.removeAll() }
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(ZontesOldAppTheme.accentBlue)
