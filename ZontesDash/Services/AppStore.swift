@@ -78,7 +78,7 @@ final class AppStore: ObservableObject {
         // รูปแบบเฉพาะจอ Zontes: ช่องคั่นด้วยเซมิโคลอน (รถจริงเจอ 10 ช่อง มีช่องว่างปน) เก็บดิบแยกช่อง
         var parts = trimmed.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
         if parts.count > 1, parts.last?.isEmpty == true { parts.removeLast() }
-        if parts.count >= 5, !trimmed.hasPrefix("WIFI:") {
+        if parts.count == 10, !trimmed.hasPrefix("WIFI:") {
             lastRawQRFields = parts
             for (index, field) in parts.enumerated() {
                 EventLogger.shared.log("QR ช่อง [\(index)] = \(field)")
@@ -130,7 +130,7 @@ final class AppStore: ObservableObject {
                 if octets.count == 4 {
                     let gateway = "\(octets[0]).\(octets[1]).\(octets[2]).1"
                     if config.tftHost != gateway {
-                        EventLogger.shared.log("เดา IP จอรถจากวง Wi-Fi: \(gateway) (เดิม \(config.tftHost))")
+                        EventLogger.shared.log("IP จอรถตัวคาดการณ์จากวง Wi-Fi: \(gateway) (เดิม \(config.tftHost))")
                         config.tftHost = gateway
                     }
                 }
@@ -161,10 +161,12 @@ final class AppStore: ObservableObject {
 
     private static func redactedQR(_ raw: String) -> String {
         var out = raw
-        if let range = out.range(of: "pwd=") {
-            let tail = out[range.upperBound...]
-            let end = tail.firstIndex(of: "&") ?? tail.endIndex
-            out.replaceSubrange(range.upperBound..<end, with: "***")
+        for key in ["pwd=", "sn=", "mac=", "ssid=", "name="] {
+            if let range = out.range(of: key) {
+                let tail = out[range.upperBound...]
+                let end = tail.firstIndex(of: "&") ?? tail.endIndex
+                out.replaceSubrange(range.upperBound..<end, with: "***")
+            }
         }
         return out
     }
