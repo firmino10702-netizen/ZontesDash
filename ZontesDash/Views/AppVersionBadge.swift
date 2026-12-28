@@ -18,7 +18,7 @@ public extension Bundle {
 }
 
 /// ป้ายแสดงเลขเวอร์ชันขนาดเล็ก ใช้แปะได้ทั้งหน้าแรกและหน้าสำรวจจอ
-public struct AppVersionBadge: View {
+public struct LegacyAppVersionBadge: View {
     public enum Style {
         case pill      // เหมาะแปะมุมบน/toolbar
         case footer    // เหมาะแปะท้ายหน้าจอ
