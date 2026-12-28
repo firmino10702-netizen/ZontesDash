@@ -3,6 +3,8 @@ import SwiftUI
 struct ProbeView: View {
     @StateObject private var probe = BikeProbe()
     @StateObject private var pxc = PXCProbe()
+    @StateObject private var wide = WidePortScan()
+    @StateObject private var listen = Listen8081()
     @State private var host = "192.168.3.1"
     @State private var copied = false
 
@@ -63,6 +65,39 @@ struct ProbeView: View {
                             UIPasteboard.general.string = pxc.exportText
                         }
                         ForEach(Array(pxc.lines.reversed().enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.caption.monospaced())
+                        }
+                    }
+                }
+
+                Section("สแกนพอร์ตกว้าง (connect อย่างเดียว)") {
+                    Text("สแกน \(WidePortScan.ports.count) พอร์ต รวมช่วง EasyConn 10915-10935 และ Yunmo :8200 ไม่ส่งข้อมูลใด ๆ ข้าม :23 เสมอ")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Button(wide.isRunning ? "กำลังสแกน…" : "เริ่มสแกนกว้าง") { wide.start(host: host) }
+                            .disabled(wide.isRunning)
+                        Spacer()
+                        if wide.isRunning { Button("หยุด", role: .destructive) { wide.stop() } }
+                    }
+                    if !wide.lines.isEmpty {
+                        Button("คัดลอกบันทึกสแกนกว้าง") { UIPasteboard.general.string = wide.exportText }
+                        ForEach(Array(wide.lines.reversed().enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.caption.monospaced())
+                        }
+                    }
+                }
+                Section("ฟัง :8081 อย่างเดียว (ไม่ส่งอะไรเลย)") {
+                    Text("ต่อเข้าพอร์ต 8081 แล้วเงียบรอข้อมูลจากจอ 20 วินาที ลงบันทึกจำนวนไบต์และ hex 64 ไบต์แรกแบบปิดบัง")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Button(listen.isRunning ? "กำลังฟัง…" : "เริ่มฟัง 8081") { listen.start(host: host) }
+                            .disabled(listen.isRunning)
+                        Spacer()
+                        if listen.isRunning { Button("หยุด", role: .destructive) { listen.stop() } }
+                    }
+                    if !listen.lines.isEmpty {
+                        Button("คัดลอกบันทึกฟัง 8081") { UIPasteboard.general.string = listen.exportText }
+                        ForEach(Array(listen.lines.reversed().enumerated()), id: \.offset) { _, line in
                             Text(line).font(.caption.monospaced())
                         }
                     }

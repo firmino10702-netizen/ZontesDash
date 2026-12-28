@@ -2,13 +2,32 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
+    @State private var ssidDraft = ""
+
+    private var maskedSSID: String {
+        let s = store.config.wifiSSID
+        guard !s.isEmpty else { return "ยังไม่ตั้งค่า" }
+        let prefix = s.hasPrefix("ZT_") ? "ZT_" : String(s.prefix(2))
+        return "\(prefix)… (\(s.count) ตัว)"
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("ข้อมูลรถ & Wi-Fi หน้าปัด") {
                     TextField("ชื่อรถ", text: $store.config.bikeName)
-                    TextField("Wi-Fi SSID", text: $store.config.wifiSSID)
+                    HStack {
+                        Text("Wi-Fi SSID")
+                        Spacer()
+                        Text(maskedSSID).foregroundStyle(.secondary)
+                    }
+                    TextField("แก้ SSID (เว้นว่าง = คงเดิม)", text: $ssidDraft)
+                        .autocorrectionDisabled()
+                        .onSubmit {
+                            let v = ssidDraft.trimmingCharacters(in: .whitespaces)
+                            if !v.isEmpty { store.config.wifiSSID = v }
+                            ssidDraft = ""
+                        }
                     SecureField("Wi-Fi Password", text: $store.config.wifiPassword)
                     TextField("TFT Host IP", text: $store.config.tftHost)
                         .keyboardType(.numbersAndPunctuation)
