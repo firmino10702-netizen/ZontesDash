@@ -1,8 +1,13 @@
 import AVFoundation
+import PhotosUI
 import SwiftUI
+import UIKit
+import Vision
 
 struct QRScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var photoItem: PhotosPickerItem?
+    @State private var photoError: String?
     var onResult: (String) -> Void
 
     var body: some View {
@@ -17,6 +22,28 @@ struct QRScannerSheet: View {
                 RoundedRectangle(cornerRadius: 20)
                     .stroke(Color.orange, lineWidth: 3)
                     .frame(width: 240, height: 240)
+
+                VStack {
+                    Spacer()
+                    if let photoError {
+                        Text(photoError)
+                            .font(.footnote)
+                            .padding(8)
+                            .background(Color.black.opacity(0.7))
+                            .foregroundColor(.white)
+                            .cornerRadius(8)
+                    }
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label("เลือกรูป QR จากมือถือ", systemImage: "photo.on.rectangle")
+                            .font(.headline)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 12)
+                            .background(Color.orange)
+                            .foregroundColor(.white)
+                            .cornerRadius(14)
+                    }
+                    .padding(.bottom, 28)
+                }
             }
             .navigationTitle("สแกน QR หน้าปัดรถ")
             .navigationBarTitleDisplayMode(.inline)
@@ -25,6 +52,45 @@ struct QRScannerSheet: View {
                     Button("ปิด") { dismiss() }
                 }
             }
+            .onChange(of: photoItem) { item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data),
+                       let code = Self.detectQR(in: image) {
+                        onResult(code)
+                        dismiss()
+                    } else {
+                        photoError = "ไม่พบ QR ในรูปนี้ ลองรูปที่เห็น QR ชัด ๆ"
+                    }
+                }
+            }
+        }
+    }
+}
+
+    private static func detectQR(in image: UIImage) -> String? {
+        guard let cgImage = image.cgImage else { return nil }
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: CGImagePropertyOrientation(image.imageOrientation))
+        try? handler.perform([request])
+        return request.results?.first?.payloadStringValue
+    }
+}
+
+private extension CGImagePropertyOrientation {
+    init(_ orientation: UIImage.Orientation) {
+        switch orientation {
+        case .up: self = .up
+        case .down: self = .down
+        case .left: self = .left
+        case .right: self = .right
+        case .upMirrored: self = .upMirrored
+        case .downMirrored: self = .downMirrored
+        case .leftMirrored: self = .leftMirrored
+        case .rightMirrored: self = .rightMirrored
+        @unknown default: self = .up
         }
     }
 }
