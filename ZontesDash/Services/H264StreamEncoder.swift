@@ -54,7 +54,7 @@ final class H264StreamEncoder {
             self.frameCounter += 1
             // บังคับ keyframe ทุก 1 วินาทีเอง เพราะ MaxKeyFrameInterval อย่างเดียว
             // ไม่ทำให้ VideoToolbox ออก IDR ซ้ำบนเครื่องจริง (พิสูจน์ 28 ธ.ค. 2026)
-            let forceKey = (self.frameCounter % max(1, self.fpsValue)) == 1
+            let forceKey = self.frameCounter <= 60 ? (self.frameCounter % 5 == 1) : (self.frameCounter % max(1, self.fpsValue) == 1)
             let props: CFDictionary? = forceKey
                 ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary
                 : nil
@@ -158,6 +158,7 @@ final class H264StreamEncoder {
             offset += avccHeaderLength
 
             guard offset + Int(nalLength) <= totalLength else { break }
+            if nalLength > 0, (basePtr[offset] & 0x1F) == 6 { offset += Int(nalLength); continue }
             output.append(startCode)
             output.append(UnsafeBufferPointer(
                 start: UnsafeRawPointer(basePtr + offset).assumingMemoryBound(to: UInt8.self),
