@@ -1,6 +1,6 @@
 //
 //  PXCSession.swift
-//  ZontesDash v1.7 — PXC control plane เต็มรูปแบบ (ทักทายกับจอรถ)
+//  ZontesDash v1.8 — PXC control + media plane ส่งภาพ H.264 ขึ้นจอรถ
 //
 //  โปรโตคอล/ค่าคงที่/ลำดับทักทายอ้างอิงเอกสารสเปก control-plane ของโครงการ
 //  open source OpenCfMoto / opencfmoto-ios (AGPL-3.0):
@@ -18,6 +18,9 @@
 //
 
 import Combine
+import CoreMedia
+import CoreText
+import CoreVideo
 import Foundation
 import Network
 import Security
@@ -39,6 +42,15 @@ final class PXCSession: ObservableObject {
     private let phoneUUID = UUID().uuidString.lowercased()
     private var rsa: RSAIdentity?
     private var frameCount = 0
+    // media plane v1.8
+    var canvasW = 1280
+    var canvasH = 528
+    var encoder: H264StreamEncoder?
+    var auQueue: [Data] = []
+    var renderTask: Task<Void, Never>?
+    var framesSent = 0
+    var awaitingKeyframe = true
+    var mediaStarted = false
 
     private static let listenPorts: [UInt16] = [10922, 10921, 10920]
     private static let maxPayload = 1_048_576
@@ -70,12 +82,7 @@ final class PXCSession: ObservableObject {
             guard self.isRunning else { return }
             self.sendProbe(host: host)
         }
-        stopTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 180_000_000_000)
-            guard !Task.isCancelled, self.isRunning else { return }
-            self.log("ครบ 180 วินาที หยุดเซสชันอัตโนมัติ")
-            self.stop()
-        }
+        // v1.8 แอปเต็ม: ไม่หยุดเอง ผู้ใช้กดหยุดเอง
     }
 
     func stop() {
@@ -84,6 +91,9 @@ final class PXCSession: ObservableObject {
         probeConnection?.cancel(); probeConnection = nil
         controlConns.values.forEach { $0.cancel() }; controlConns = [:]
         mediaConns.forEach { $0.cancel() }; mediaConns = []
+        renderTask?.cancel(); renderTask = nil
+        encoder?.stop(); encoder = nil
+        auQueue = []; mediaStarted = false
         listeners.forEach { $0.cancel() }; listeners = []
         if isRunning { log("หยุดเซสชันแล้ว · เฟรมควบคุมที่รับทั้งหมด \(frameCount) เฟรม") }
         isRunning = false
@@ -169,8 +179,8 @@ final class PXCSession: ObservableObject {
                         buf.append(data)
                         self.parseControl(conn, buffer: &buf)
                     } else {
-                        // พอร์ตสื่อ: ลงบันทึกอย่างเดียว ยังไม่ตอบ/ไม่ส่งภาพใน v1.7
-                        self.log(":\(localPort) รับข้อมูลสื่อ \(data.count) ไบต์ (ยังไม่ตอบในเวอร์ชันนี้)")
+                        buf.append(data)
+                        self.parseMedia(conn, localPort: localPort, buffer: &buf)
                     }
                 }
                 if let error {
@@ -533,5 +543,174 @@ final class RSAIdentity: @unchecked Sendable {
             privateKey, .rsaSignatureDigestPKCS1v15Raw,
             Data(huid.utf8) as CFData, &error) as Data? else { return "" }
         return sig.base64EncodedString()
+    }
+}
+
+// MARK: - Media plane v1.8 (สเปก media-video: ReqBase 8 ไบต์ LE, ตอบ token=0)
+extension PXCSession {
+    func parseMedia(_ conn: NWConnection, localPort: UInt16, buffer: inout Data) {
+        while buffer.count >= 8 {
+            let cmd = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: Int16.self) }
+            let len = Int(buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 2, as: UInt16.self) })
+            guard buffer.count >= 8 + len else { return }
+            let body = buffer.subdata(in: 8..<(8 + len))
+            buffer.removeFirst(8 + len)
+            handleMedia(conn, localPort: localPort, cmd: Int(cmd), body: body)
+        }
+    }
+
+    func sendMedia(_ conn: NWConnection, cmd: Int, body: Data = Data()) {
+        var out = Data()
+        var c = Int16(cmd).littleEndian
+        var l = UInt16(body.count).littleEndian
+        var t = Int32(0).littleEndian
+        withUnsafeBytes(of: &c) { out.append(contentsOf: $0) }
+        withUnsafeBytes(of: &l) { out.append(contentsOf: $0) }
+        withUnsafeBytes(of: &t) { out.append(contentsOf: $0) }
+        out.append(body)
+        conn.send(content: out, completion: .contentProcessed { _ in })
+    }
+
+    func handleMedia(_ conn: NWConnection, localPort: UInt16, cmd: Int, body: Data) {
+        switch cmd {
+        case 16: // config-capture
+            func u16(_ o: Int) -> Int { body.count >= o + 2 ? Int(body.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: o, as: UInt16.self) }) : 0 }
+            func i32(_ o: Int) -> Int { body.count >= o + 4 ? Int(body.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: o, as: Int32.self) }) : 0 }
+            let w = u16(0), h = u16(2), fps = i32(4), enc = i32(8)
+            let ext: UInt8 = body.count > 29 ? body[29] : 0
+            canvasW = w & ~15; canvasH = h & ~15
+            log("สื่อ: config-capture จอขอ \(w)x\(h) fps=\(fps) encoder=\(enc) ext=\(ext) len=\(body.count) → ตอบ canvas \(canvasW)x\(canvasH)")
+            var reply = Data()
+            var e = Int32(enc == 0 ? 2 : enc).littleEndian
+            var rw = Int16(canvasW).littleEndian
+            var rh = Int16(canvasH).littleEndian
+            withUnsafeBytes(of: &e) { reply.append(contentsOf: $0) }
+            withUnsafeBytes(of: &rw) { reply.append(contentsOf: $0) }
+            withUnsafeBytes(of: &rh) { reply.append(contentsOf: $0) }
+            reply.append(ext)
+            sendMedia(conn, cmd: 17, body: reply)
+            stage = "จอขอภาพ \(canvasW)x\(canvasH)"
+        case 48:
+            var reply = Data()
+            for v in [Int32(3), Int32(1)] { var le = v.littleEndian; withUnsafeBytes(of: &le) { reply.append(contentsOf: $0) } }
+            sendMedia(conn, cmd: 49, body: reply)
+            log("สื่อ: version → ตอบ 3.1")
+        case 64:
+            sendMedia(conn, cmd: 65)
+        case 96:
+            sendMedia(conn, cmd: 97, body: Data("{\"state\":0}".utf8))
+            log("สื่อ: config-extend len=\(body.count) → ตอบ state 0")
+        case 112:
+            log("สื่อ: data-start → เริ่มตัวเข้ารหัสภาพ \(canvasW)x\(canvasH)")
+            startVideo()
+            sendMedia(conn, cmd: 113)
+            stage = "กำลังส่งภาพขึ้นจอ"
+        case 114:
+            sendNextFrame(conn)
+        case 128:
+            sendMedia(conn, cmd: 129)
+            log("สื่อ: start-h264 → ตอบ 129")
+        case 32:
+            log("สื่อ: สัมผัสจากจอ len=\(body.count)")
+        default:
+            log("สื่อ: cmd ไม่รู้จัก \(cmd) len=\(body.count) (ไม่ตอบตามสเปก)")
+        }
+    }
+
+    func startVideo() {
+        auQueue = []
+        awaitingKeyframe = true
+        framesSent = 0
+        let enc = H264StreamEncoder()
+        encoder = enc
+        enc.onEncodedNALUnit = { [weak self] data, isKey in
+            Task { @MainActor in
+                guard let self, self.isRunning else { return }
+                if self.awaitingKeyframe && !isKey { return }
+                if isKey { self.awaitingKeyframe = false }
+                self.auQueue.append(data)
+                if self.auQueue.count > 8 { self.auQueue.removeFirst(self.auQueue.count - 8) }
+            }
+        }
+        enc.configure(width: Int32(canvasW), height: Int32(canvasH), fps: 24, bitrateMbps: 2.5)
+        mediaStarted = true
+        renderTask?.cancel()
+        renderTask = Task { @MainActor in
+            var tick: Int64 = 0
+            while !Task.isCancelled, self.isRunning {
+                if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick) {
+                    self.encoder?.encode(pixelBuffer: pb, presentationTimeStamp: CMTime(value: tick, timescale: 24))
+                }
+                tick += 1
+                try? await Task.sleep(nanoseconds: 41_666_667)
+            }
+        }
+    }
+
+    func sendNextFrame(_ conn: NWConnection) {
+        guard !auQueue.isEmpty else {
+            // รอเฟรมสั้น ๆ แล้วลองอีกครั้ง ไม่ตอบเฟรมเปล่า
+            Task { @MainActor in
+                for _ in 0..<30 {
+                    if !self.auQueue.isEmpty { break }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                if self.auQueue.isEmpty { self.log("สื่อ: จอขอเฟรมแต่ยังไม่มีภาพพร้อม"); return }
+                self.writeFrame(conn)
+            }
+            return
+        }
+        writeFrame(conn)
+    }
+
+    func writeFrame(_ conn: NWConnection) {
+        guard !auQueue.isEmpty else { return }
+        let au = auQueue.removeFirst()
+        var out = Data()
+        var size = Int32(au.count).littleEndian
+        withUnsafeBytes(of: &size) { out.append(contentsOf: $0) }
+        out.append(au)
+        conn.send(content: out, completion: .contentProcessed { _ in })
+        framesSent += 1
+        if framesSent <= 5 || framesSent % 120 == 0 {
+            log("สื่อ: ส่งเฟรม #\(framesSent) ขนาด \(au.count) ไบต์")
+        }
+    }
+}
+
+// MARK: - วาดภาพแดชบอร์ดลง pixel buffer
+enum DashFrameRenderer {
+    static func render(width: Int, height: Int, tick: Int64) -> CVPixelBuffer? {
+        var pb: CVPixelBuffer?
+        let attrs: [CFString: Any] = [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true]
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess, let pb else { return nil }
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: width, height: height,
+                                  bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        let w = CGFloat(width), h = CGFloat(height)
+        ctx.setFillColor(CGColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setFillColor(CGColor(red: 1, green: 0.45, blue: 0.05, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: h - 10, width: w, height: 10))
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        draw(ctx, "ZontesDash", x: 48, y: h - 110, size: h * 0.16, bold: true, color: .white)
+        draw(ctx, f.string(from: Date()), x: 48, y: h * 0.38, size: h * 0.30, bold: true, color: UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1))
+        draw(ctx, "368G ETC 2026 · เชื่อมต่อแล้ว", x: 50, y: h * 0.16, size: h * 0.09, bold: false, color: UIColor(white: 0.85, alpha: 1))
+        // จุดวิ่งยืนยันภาพเคลื่อนไหว
+        let px = 48 + CGFloat(tick % 240) / 240 * (w - 96)
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.9, blue: 0.5, alpha: 1))
+        ctx.fillEllipse(in: CGRect(x: px, y: 28, width: 22, height: 22))
+        return pb
+    }
+
+    static func draw(_ ctx: CGContext, _ text: String, x: CGFloat, y: CGFloat, size: CGFloat, bold: Bool, color: UIColor) {
+        let font = bold ? UIFont.boldSystemFont(ofSize: size) : UIFont.systemFont(ofSize: size)
+        let attr: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attr))
+        ctx.textPosition = CGPoint(x: x, y: y)
+        CTLineDraw(line, ctx)
     }
 }
