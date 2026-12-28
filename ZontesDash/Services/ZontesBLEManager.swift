@@ -150,7 +150,7 @@ extension ZontesBLEManager: CBCentralManagerDelegate {
                 discoveredNames.append(name)
             }
             peripherals[peripheral.identifier] = peripheral
-            if !targetPrefix.isEmpty && name.uppercased().contains(targetPrefix) {
+            if !scanAll && !targetPrefix.isEmpty && name.uppercased().contains(targetPrefix) {
                 activePeripheral = peripheral
                 peripheral.delegate = self
                 central.stopScan()
