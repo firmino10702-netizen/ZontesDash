@@ -167,7 +167,7 @@ final class ZontesVehicleInfoStore: ObservableObject {
 
 @MainActor
 final class ZontesAppHub: ObservableObject {
-    let pxcSession: PXCSession
+    var pxcSession: PXCSession
     let pkeClient: ZontesPKEATClient
     let rearCamera: ZontesRearCameraManager
     let tpms: ZontesTPMSManager
