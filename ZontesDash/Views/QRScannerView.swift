@@ -67,7 +67,6 @@ struct QRScannerSheet: View {
             }
         }
     }
-}
 
     private static func detectQR(in image: UIImage) -> String? {
         guard let cgImage = image.cgImage else { return nil }
