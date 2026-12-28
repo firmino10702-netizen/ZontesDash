@@ -36,8 +36,11 @@ final class DashWiFiManager: ObservableObject {
 
     /// เปิดช่องทาง TCP/UDP ออกทาง Wi-Fi interface ไปยังจอ TFT
     func refreshLocalIP() {
-        localWiFiIP = EventLogger.wifiIPv4Address() ?? "ไม่พบ (ไม่ได้เกาะ Wi-Fi?)"
-        EventLogger.shared.log("IP Wi-Fi ของ iPhone (en0): \(localWiFiIP)")
+        let found = EventLogger.wifiIPv4Address() ?? "ไม่พบ (ไม่ได้เกาะ Wi-Fi?)"
+        if found != localWiFiIP {
+            localWiFiIP = found
+            EventLogger.shared.log("IP Wi-Fi ของ iPhone (en0): \(localWiFiIP)")
+        }
     }
 
     func connectStreamSocket(host: String, port: UInt16, useUDP: Bool) {

@@ -61,11 +61,24 @@ final class AppStore: ObservableObject {
     func applyScannedQR(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         lastRawQR = trimmed
-        EventLogger.shared.log("สแกน QR ได้: \(trimmed)")
-        // รูปแบบเฉพาะจอ Zontes/Carbit: 5 ช่องคั่นด้วยเซมิโคลอน เก็บดิบไว้เทียบก่อน ยังไม่ตีความเป็น SSID/รหัส
+        // บันทึกแบบปิดบังรหัสผ่าน ไม่ให้หลุดเวลาคัดลอกบันทึกส่งต่อ
+        EventLogger.shared.log("สแกน QR ได้: \(Self.redactedQR(trimmed))")
+        // QR ลิงก์ Carbit: มี ssid/pwd/DVR/machinetype อยู่ในพารามิเตอร์
+        if let comps = URLComponents(string: trimmed),
+           let items = comps.queryItems,
+           let ssid = items.first(where: { $0.name == "ssid" })?.value, !ssid.isEmpty {
+            config.wifiSSID = ssid
+            config.wifiPassword = items.first(where: { $0.name == "pwd" })?.value ?? ""
+            let dvr = items.first(where: { $0.name == "DVR" })?.value ?? "?"
+            let machine = items.first(where: { $0.name == "machinetype" })?.value ?? "?"
+            EventLogger.shared.log("QR Carbit: SSID ตั้งค่าแล้ว DVR=\(dvr) machinetype=\(machine)")
+            lastRawQRFields = []
+            return true
+        }
+        // รูปแบบเฉพาะจอ Zontes: ช่องคั่นด้วยเซมิโคลอน (รถจริงเจอ 10 ช่อง มีช่องว่างปน) เก็บดิบแยกช่อง
         var parts = trimmed.split(separator: ";", omittingEmptySubsequences: false).map(String.init)
-        if parts.count == 6, parts.last?.isEmpty == true { parts.removeLast() }
-        if parts.count == 5, !trimmed.hasPrefix("WIFI:") {
+        if parts.count > 1, parts.last?.isEmpty == true { parts.removeLast() }
+        if parts.count >= 5, !trimmed.hasPrefix("WIFI:") {
             lastRawQRFields = parts
             for (index, field) in parts.enumerated() {
                 EventLogger.shared.log("QR ช่อง [\(index)] = \(field)")
@@ -111,6 +124,17 @@ final class AppStore: ObservableObject {
                 fps: config.streamFPS,
                 bitrateMbps: config.streamBitrateMbps
             )
+            wifi.refreshLocalIP()
+            if let ip = EventLogger.wifiIPv4Address() {
+                let octets = ip.split(separator: ".")
+                if octets.count == 4 {
+                    let gateway = "\(octets[0]).\(octets[1]).\(octets[2]).1"
+                    if config.tftHost != gateway {
+                        EventLogger.shared.log("เดา IP จอรถจากวง Wi-Fi: \(gateway) (เดิม \(config.tftHost))")
+                        config.tftHost = gateway
+                    }
+                }
+            }
             wifi.connectStreamSocket(host: config.tftHost, port: config.tftPort, useUDP: config.useUDP)
         }
     }
@@ -133,6 +157,16 @@ final class AppStore: ObservableObject {
     private static func load<T: Decodable>(_ type: T.Type, from defaults: UserDefaults, key: String) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func redactedQR(_ raw: String) -> String {
+        var out = raw
+        if let range = out.range(of: "pwd=") {
+            let tail = out[range.upperBound...]
+            let end = tail.firstIndex(of: "&") ?? tail.endIndex
+            out.replaceSubrange(range.upperBound..<end, with: "***")
+        }
+        return out
     }
 
     private static func extractField(prefix: String, in source: String) -> String? {
