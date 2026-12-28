@@ -1,0 +1,537 @@
+//
+//  PXCSession.swift
+//  ZontesDash v1.7 — PXC control plane เต็มรูปแบบ (ทักทายกับจอรถ)
+//
+//  โปรโตคอล/ค่าคงที่/ลำดับทักทายอ้างอิงเอกสารสเปก control-plane ของโครงการ
+//  open source OpenCfMoto / opencfmoto-ios (AGPL-3.0):
+//    https://github.com/zanderp/open-cfmoto
+//    https://github.com/Kevinparra535/opencfmoto-ios
+//  repo ZontesDash เปิดสาธารณะตามเงื่อนไข AGPL-3.0
+//
+//  ขอบเขต: มือถือเป็น TCP server ฟัง 10922/10921/10920 ส่ง probe ไปจอ :10930
+//  จอต่อกลับมาแล้วตอบตามสเปก: channel select, CLIENT_INFO (+RSA identity),
+//  QUERY_SPEED, CHECK_SN, heartbeat ทุก 2 วิ, นาฬิกาจอ (echo), เฟรมแจ้งเตือนอื่น
+//  ตอบ cmd+1 ว่างตามสเปก §11 พอร์ตสื่อ 10921/10920 รับแล้วลงบันทึกอย่างเดียว
+//  ยังไม่ส่งภาพในเวอร์ชันนี้ ไม่แตะพอร์ต 23 ไม่ส่งคำสั่งเขียน/เฟิร์มแวร์ใด ๆ
+//  ตัวกันพลาด: เฉพาะ IP ส่วนตัวในวง Wi-Fi ปัจจุบัน บังคับออก Wi-Fi เท่านั้น
+//  บันทึกทุกเฟรมแบบปิดบัง: cmd, ความยาว payload, ชื่อคีย์ JSON ไม่ลงค่าอ่อนไหว
+//
+
+import Combine
+import Foundation
+import Network
+import Security
+import UIKit
+
+@MainActor
+final class PXCSession: ObservableObject {
+    @Published private(set) var isRunning = false
+    @Published private(set) var lines: [String] = []
+    @Published private(set) var stage = "ยังไม่เริ่ม"
+
+    private var listeners: [NWListener] = []
+    private var controlConns: [ObjectIdentifier: NWConnection] = [:]
+    private var mediaConns: [NWConnection] = []
+    private var heartbeatTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var probeConnection: NWConnection?
+    private var stopTask: Task<Void, Never>?
+    private let queue = DispatchQueue(label: "pxc.session")
+    private let phoneUUID = UUID().uuidString.lowercased()
+    private var rsa: RSAIdentity?
+    private var frameCount = 0
+
+    private static let listenPorts: [UInt16] = [10922, 10921, 10920]
+    private static let maxPayload = 1_048_576
+
+    var exportText: String { lines.joined(separator: "\n") }
+
+    func start(host rawHost: String) {
+        guard !isRunning else { return }
+        let host = rawHost.trimmingCharacters(in: .whitespaces)
+        guard let wifi = WiFiIPv4.current() else {
+            log("ไม่รับ: ยังไม่ได้เกาะ Wi-Fi รถ"); return
+        }
+        guard let ip = IPv4Util.parse(host), IPv4Util.isPrivate(ip),
+              wifi.contains(ip), ip != wifi.address else {
+            log("ไม่รับ: IP จอต้องเป็นส่วนตัวในวง Wi-Fi ปัจจุบัน และไม่ใช่ IP เครื่องนี้"); return
+        }
+        isRunning = true
+        frameCount = 0
+        stage = "เปิดพอร์ตฟัง"
+        log("เริ่มเซสชัน PXC เต็มรูปแบบ → จอ \(host):10930 · Wi-Fi เครื่องนี้ \(wifi.addressString)/\(wifi.prefixLength)")
+        log("เปิดหน้าเชื่อมต่อ/QR บนจอรถค้างไว้ตลอดเซสชัน")
+        startListeners()
+        Task { @MainActor in
+            // สร้างกุญแจ RSA นอก main thread ตามสเปก §18.8
+            self.rsa = await Task.detached(priority: .userInitiated) { RSAIdentity() }.value
+            guard self.isRunning else { return }
+            self.log(self.rsa == nil ? "สร้างกุญแจ RSA ไม่สำเร็จ จะส่ง pubkey ว่าง" : "กุญแจ RSA-1024 พร้อม")
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard self.isRunning else { return }
+            self.sendProbe(host: host)
+        }
+        stopTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 180_000_000_000)
+            guard !Task.isCancelled, self.isRunning else { return }
+            self.log("ครบ 180 วินาที หยุดเซสชันอัตโนมัติ")
+            self.stop()
+        }
+    }
+
+    func stop() {
+        stopTask?.cancel(); stopTask = nil
+        heartbeatTasks.values.forEach { $0.cancel() }; heartbeatTasks = [:]
+        probeConnection?.cancel(); probeConnection = nil
+        controlConns.values.forEach { $0.cancel() }; controlConns = [:]
+        mediaConns.forEach { $0.cancel() }; mediaConns = []
+        listeners.forEach { $0.cancel() }; listeners = []
+        if isRunning { log("หยุดเซสชันแล้ว · เฟรมควบคุมที่รับทั้งหมด \(frameCount) เฟรม") }
+        isRunning = false
+        stage = "หยุดแล้ว"
+    }
+
+    private func log(_ message: String) {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss.SSS"
+        lines.append("\(f.string(from: Date()))  PXCเซสชัน: \(EventLogger.scrub(message))")
+        if lines.count > 500 { lines.removeFirst(lines.count - 500) }
+        EventLogger.shared.log("PXCเซสชัน: \(message)")
+    }
+
+    // MARK: - Listeners / accept
+
+    private func startListeners() {
+        for port in Self.listenPorts {
+            guard let nwPort = NWEndpoint.Port(rawValue: port) else { continue }
+            let params = NWParameters.tcp
+            params.requiredInterfaceType = .wifi
+            params.allowLocalEndpointReuse = true
+            if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
+                tcp.noDelay = true
+            }
+            do {
+                let listener = try NWListener(using: params, on: nwPort)
+                listener.stateUpdateHandler = { [weak self] state in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        switch state {
+                        case .ready: self.log("listener :\(port) พร้อม")
+                        case .failed(let err):
+                            self.log("listener :\(port) พัง: \(err.localizedDescription) (ถ้าพอร์ตชน ปิดแอปทางการก่อน)")
+                        default: break
+                        }
+                    }
+                }
+                listener.newConnectionHandler = { [weak self] conn in
+                    Task { @MainActor in self?.accept(conn, localPort: port) }
+                }
+                listener.start(queue: queue)
+                listeners.append(listener)
+            } catch {
+                log("เปิด listener :\(port) ไม่ได้: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func accept(_ conn: NWConnection, localPort: UInt16) {
+        log("จอต่อกลับมาที่ :\(localPort) แล้ว")
+        if localPort == 10922 {
+            controlConns[ObjectIdentifier(conn)] = conn
+        } else {
+            mediaConns.append(conn)
+            stage = "จอเปิดพอร์ตสื่อ :\(localPort) แล้ว"
+        }
+        conn.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self else { return }
+                switch state {
+                case .ready: self.log("สาย :\(localPort) พร้อม")
+                case .failed(let err): self.log("สาย :\(localPort) พัง: \(err.localizedDescription)")
+                case .cancelled:
+                    self.heartbeatTasks[ObjectIdentifier(conn)]?.cancel()
+                    self.heartbeatTasks[ObjectIdentifier(conn)] = nil
+                    self.controlConns[ObjectIdentifier(conn)] = nil
+                    self.log("สาย :\(localPort) ปิด")
+                default: break
+                }
+            }
+        }
+        conn.start(queue: queue)
+        receiveLoop(conn, localPort: localPort, buffer: Data())
+    }
+
+    private func receiveLoop(_ conn: NWConnection, localPort: UInt16, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            Task { @MainActor in
+                guard let self, self.isRunning else { return }
+                var buf = buffer
+                if let data, !data.isEmpty {
+                    if localPort == 10922 {
+                        buf.append(data)
+                        self.parseControl(conn, buffer: &buf)
+                    } else {
+                        // พอร์ตสื่อ: ลงบันทึกอย่างเดียว ยังไม่ตอบ/ไม่ส่งภาพใน v1.7
+                        self.log(":\(localPort) รับข้อมูลสื่อ \(data.count) ไบต์ (ยังไม่ตอบในเวอร์ชันนี้)")
+                    }
+                }
+                if let error {
+                    self.log("สาย :\(localPort) อ่านพลาด: \(error.localizedDescription)")
+                    return
+                }
+                if isComplete {
+                    self.log("จอปิดสาย :\(localPort)")
+                    self.heartbeatTasks[ObjectIdentifier(conn)]?.cancel()
+                    self.heartbeatTasks[ObjectIdentifier(conn)] = nil
+                    return
+                }
+                self.receiveLoop(conn, localPort: localPort, buffer: buf)
+            }
+        }
+    }
+
+    // MARK: - CmdBaseHead codec (สเปก §2)
+
+    static func frame(cmd: UInt32, payload: Data = Data()) -> Data {
+        let totalLen = UInt32(16 + payload.count)
+        var out = Data()
+        for value in [cmd, totalLen, cmd ^ totalLen, UInt32(0)] {
+            var le = value.littleEndian
+            withUnsafeBytes(of: &le) { out.append(contentsOf: $0) }
+        }
+        out.append(payload)
+        return out
+    }
+
+    private func parseControl(_ conn: NWConnection, buffer: inout Data) {
+        while buffer.count >= 16 {
+            let cmd = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self) }
+            let totalLenRaw = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self) }
+            let magic = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self) }
+            guard (cmd ^ totalLenRaw) == magic else {
+                log("เฟรม magic ไม่ตรง cmd=\(hex(cmd)) ปิดสายนี้ตามสเปก")
+                buffer.removeAll(); conn.cancel(); return
+            }
+            let totalLenSigned = Int(Int32(bitPattern: totalLenRaw))
+            let payloadLen = max(totalLenSigned - 16, 0)
+            guard payloadLen <= Self.maxPayload else {
+                log("เฟรม payload ใหญ่ผิดปกติ \(payloadLen) ไบต์ ปิดสายนี้")
+                buffer.removeAll(); conn.cancel(); return
+            }
+            let frameLen = 16 + payloadLen
+            guard buffer.count >= frameLen else { return }
+            let payload = payloadLen > 0 ? buffer.subdata(in: 16..<frameLen) : Data()
+            buffer.removeSubrange(0..<frameLen)
+            frameCount += 1
+            handle(conn, cmd: cmd, payload: payload)
+        }
+    }
+
+    private func hex(_ cmd: UInt32) -> String { String(format: "0x%x", cmd) }
+
+    private func describe(_ cmd: UInt32, _ payload: Data) -> String {
+        var detail = "รับ \(hex(cmd)) payload \(payload.count) ไบต์"
+        if let obj = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] {
+            detail += " คีย์ JSON: \(obj.keys.sorted().joined(separator: ","))"
+        }
+        return detail
+    }
+
+    private func send(_ conn: NWConnection, cmd: UInt32, payload: Data = Data(), note: String = "") {
+        let data = Self.frame(cmd: cmd, payload: payload)
+        conn.send(content: data, completion: .contentProcessed { [weak self] err in
+            Task { @MainActor in
+                guard let self else { return }
+                if let err {
+                    self.log("ส่ง \(self.hex(cmd)) พลาด: \(err.localizedDescription)")
+                } else if cmd != 0x70000000 && cmd != 0x70000001 {
+                    self.log("ส่ง \(self.hex(cmd)) payload \(payload.count) ไบต์\(note.isEmpty ? "" : " (\(note))")")
+                }
+            }
+        })
+    }
+
+    // MARK: - Dispatcher (สเปก §3.1, §6, §10, §11, §13)
+
+    private func handle(_ conn: NWConnection, cmd: UInt32, payload: Data) {
+        switch cmd {
+        case 0x10000, 0x20000: // channel select CAR_CTRL / CAR_DATA
+            log("\(describe(cmd, payload)) — เลือกช่อง \(cmd == 0x10000 ? "CAR_CTRL" : "CAR_DATA")")
+            stage = cmd == 0x10000 ? "จอเลือกช่องควบคุมแล้ว" : "จอเลือกช่องข้อมูลแล้ว"
+            send(conn, cmd: cmd + 1, note: "ตอบรับช่อง")
+            startHeartbeat(conn)
+        case 0x10010: // CLIENT_INFO จากจอ
+            log(describe(cmd, payload))
+            replyClientInfo(conn, payload: payload)
+        case 0x10690: // QUERY_SPEED
+            log(describe(cmd, payload))
+            send(conn, cmd: 0x10691, note: "ตอบ QUERY_SPEED ว่างตามสเปก")
+        case 0x103e0: // CHECK_SN
+            let sn = Self.jsonString(payload, key: "sn") ?? ""
+            log("\(describe(cmd, payload)) sn ยาว \(sn.count) ตัว (ไม่ลงค่า)")
+            send(conn, cmd: 0x103e1, note: "ตอบรับ CHECK_SN")
+            let result = "{\"isOk\":true,\"errCode\":0,\"errMsg\":\"\",\"id\":\(Self.jsonQuoted(sn)),\"client_set\":\"easy_conn\"}"
+            send(conn, cmd: 0x201c0, payload: Data(result.utf8), note: "ผล CHECK_SN isOk")
+            stage = "ผ่านขั้น CHECK_SN แล้ว รอจอเปิดพอร์ตสื่อ"
+        case 0x70000000: // heartbeat จากจอ
+            send(conn, cmd: 0x70000001)
+        case 0x70000001, 0x201c1: // ack ที่ไม่ต้องตอบ
+            break
+        case 0x10600: // HU_TIME_SYNC — echo ตามสเปก §13.2
+            log(describe(cmd, payload))
+            send(conn, cmd: 0x10601, payload: Self.timeSyncReply(payload), note: "นาฬิกาจอ echo")
+        case 0x10450: // HU_QUERY_TIME — ตอบว่างตามค่าเริ่มต้นสเปก §13.4
+            log(describe(cmd, payload))
+            send(conn, cmd: 0x10451, note: "ตอบเวลาว่างตามสเปก")
+        default: // เฟรมแจ้งเตือนอื่นทุกตัว ตอบ cmd+1 ว่าง (สเปก §11) ไม่งั้นจอไม่เปิดพอร์ตสื่อ
+            log("\(describe(cmd, payload)) — ตอบรับทั่วไป")
+            send(conn, cmd: cmd &+ 1, note: "ตอบรับทั่วไป cmd+1")
+        }
+    }
+
+    private func startHeartbeat(_ conn: NWConnection) {
+        let id = ObjectIdentifier(conn)
+        heartbeatTasks[id]?.cancel()
+        heartbeatTasks[id] = Task { @MainActor [weak self] in
+            var beat = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self, self.isRunning, !Task.isCancelled else { return }
+                beat += 1
+                self.send(conn, cmd: 0x70000000)
+                if beat <= 3 || beat % 15 == 0 {
+                    self.log("heartbeat ครั้งที่ \(beat) ไปสายควบคุม")
+                }
+            }
+        }
+    }
+
+    // MARK: - CLIENT_INFO reply (สเปก §8, §9, §18.7)
+
+    private func replyClientInfo(_ conn: NWConnection, payload: Data) {
+        guard let obj = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] else {
+            log("CLIENT_INFO จากจอแกะ JSON ไม่ได้ ไม่ตอบตามสเปก (จออาจค้าง)")
+            return
+        }
+        // ลงบันทึกเฉพาะฟิลด์ที่ไม่ใช่ตัวระบุรถ
+        let safeKeys = ["channel", "sdkVersion", "version_name", "package_name",
+                        "supportFunction", "supportScreenTouch", "enableSockServerAuth",
+                        "socketTimeoutPeriodWifi", "supportSyncCorrectTime"]
+        let safe = safeKeys.compactMap { k in obj[k].map { "\(k)=\($0)" } }.joined(separator: " ")
+        if !safe.isEmpty { log("CLIENT_INFO จอ: \(safe)") }
+        let huid = (obj["HUID"] as? String) ?? (obj["huid"] as? String) ?? ""
+        log("HUID ยาว \(huid.count) ตัว (ไม่ลงค่า)")
+        stage = "จอแนะนำตัวแล้ว ส่งข้อมูลมือถือกลับ"
+
+        let pubkey = rsa?.publicKeyBase64 ?? ""
+        let encrypted = huid.isEmpty ? "" : (rsa?.signHuid(huid) ?? "")
+        // ค่าคงที่ตามสเปก §18.7 (ค่าที่พิสูจน์แล้วจากแอปทางการ) เรียงคีย์ตาม §8.3
+        let json = "{"
+            + "\"pxcVersion\":\"1.0.2\","
+            + "\"phoneUUID\":\(Self.jsonQuoted(phoneUUID)),"
+            + "\"phoneBrand\":\"Apple\","
+            + "\"phoneModel\":\(Self.jsonQuoted(Self.machineID())),"
+            + "\"phoneOsVersion\":\"35\","
+            + "\"phoneOs\":\"Android\","
+            + "\"package\":\"com.cfmoto.cfmotointernational\","
+            + "\"versionCode\":126,"
+            + "\"token\":0,"
+            + "\"pubkey\":\(Self.jsonQuoted(pubkey)),"
+            + "\"encryptedHUID\":\(Self.jsonQuoted(encrypted)),"
+            + "\"bluetoothName\":\"OpenCfMoto\","
+            + "\"supportH264IFrame\":true,"
+            + "\"supportFunction\":128,"
+            + "\"supportSyncCorrectTime\":false,"
+            + "\"appVersionFingerPrint\":\"opencfmoto-poc\""
+            + "}"
+        send(conn, cmd: 0x10011, payload: Data(json.utf8), note: "CLIENT_INFO มือถือ + RSA")
+    }
+
+    private static func machineID() -> String {
+        var sysinfo = utsname()
+        uname(&sysinfo)
+        return withUnsafeBytes(of: &sysinfo.machine) { raw in
+            String(cString: raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+        }
+    }
+
+    private static func jsonString(_ payload: Data, key: String) -> String? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] else { return nil }
+        if let s = obj[key] as? String { return s }
+        if let n = obj[key] as? NSNumber { return n.stringValue }
+        return nil
+    }
+
+    /// ใส่เครื่องหมายคำพูด JSON พร้อม escape / เป็น \/ แบบ Android org.json (สเปก §8.2)
+    private static func jsonQuoted(_ s: String) -> String {
+        var out = "\""
+        for ch in s {
+            switch ch {
+            case "\"": out += "\\\""
+            case "\\": out += "\\\\"
+            case "/": out += "\\/"
+            case "\n": out += "\\n"
+            case "\r": out += "\\r"
+            case "\t": out += "\\t"
+            default: out.append(ch)
+            }
+        }
+        return out + "\""
+    }
+
+    // MARK: - นาฬิกาจอ (สเปก §13.2 echo algorithm)
+
+    static func timeSyncReply(_ request: Data) -> Data {
+        let len = max(45, request.count)
+        var out = Data(count: len)
+        out.replaceSubrange(0..<min(request.count, len), with: request.prefix(len))
+        if request.count < 16 {
+            let header: [Int32] = [-2, 0, 1, 0]
+            for (i, v) in header.enumerated() {
+                var le = v.littleEndian
+                withUnsafeBytes(of: &le) { out.replaceSubrange(i * 4..<(i * 4 + 4), with: $0) }
+            }
+        }
+        let stamp = extractStamp(request)
+        if shouldEcho(stamp, requestCount: request.count) {
+            return out
+        }
+        let phone = Array(phoneStamp().utf8)
+        out.replaceSubrange(16..<(16 + phone.count), with: phone)
+        return out
+    }
+
+    private static func extractStamp(_ buf: Data) -> String {
+        guard buf.count >= 16 else { return "" }
+        let slice = buf.subdata(in: 16..<(16 + min(29, buf.count - 16)))
+        var text = String(decoding: slice, as: UTF8.self)
+        while let last = text.last, last == "\0" || last == " " { text.removeLast() }
+        return text
+    }
+
+    private static func shouldEcho(_ stamp: String, requestCount: Int) -> Bool {
+        if requestCount < 16 { return false }
+        if stamp.trimmingCharacters(in: CharacterSet(charactersIn: "\0 ")).isEmpty { return false }
+        // ปี 1969-1971 = นาฬิกาจอยังเป็น epoch ให้เขียนเวลาเครื่องแทน
+        if stamp.count >= 4, let year = Int(stamp.prefix(4)), (1969...1971).contains(year) {
+            return false
+        }
+        return true
+    }
+
+    private static func phoneStamp() -> String {
+        let ms = Int64(Date().timeIntervalSince1970 * 1000)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let base = f.string(from: Date(timeIntervalSince1970: Double(ms / 1000)))
+        return base + String(format: ".%03d000000", ms % 1000)
+    }
+
+    // MARK: - Probe :10930 (สเปก §4)
+
+    private func sendProbe(host: String) {
+        guard let port = NWEndpoint.Port(rawValue: 10930) else { return }
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .wifi
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: port, using: params)
+        probeConnection = conn
+        var sent = false
+        conn.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    guard !sent else { return }
+                    sent = true
+                    let payload = Data(#"{"phoneType":"Android","packageName":"com.cfmoto.cfmotointernational"}"#.utf8)
+                    let frame = Self.frame(cmd: 0x70000010, payload: payload)
+                    conn.send(content: frame, completion: .contentProcessed { err in
+                        Task { @MainActor in
+                            if let err {
+                                self.log("ส่ง probe พลาด: \(err.localizedDescription)")
+                            } else {
+                                self.log("ส่ง probe ไป \(host):10930 แล้ว รอคำตอบ")
+                                self.stage = "ส่ง probe แล้ว รอจอตอบ/ต่อกลับ"
+                                self.readProbeReply(conn)
+                            }
+                        }
+                    })
+                case .failed(let err):
+                    self.log("ต่อ probe \(host):10930 พัง: \(err.localizedDescription) (จอต้องอยู่หน้า QR เชื่อมต่อ)")
+                case .waiting(let err):
+                    self.log("probe รอเส้นทาง: \(err.localizedDescription)")
+                default: break
+                }
+            }
+        }
+        conn.start(queue: queue)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if self.probeConnection === conn {
+                self.log("probe ไม่มีคำตอบใน 6 วินาที ปิดสาย probe (listener ยังฟังต่อ)")
+                conn.cancel()
+                self.probeConnection = nil
+            }
+        }
+    }
+
+    private func readProbeReply(_ conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let data, !data.isEmpty {
+                    let text = String(decoding: data, as: UTF8.self)
+                    if text.contains("\"status\":true") || text.contains("\"status\": true") {
+                        self.log("จอรับ probe แล้ว (status true) รอจอต่อกลับมาที่ 10920-10922")
+                        self.stage = "จอรับ probe แล้ว รอต่อกลับ"
+                    } else if text.contains("false") {
+                        self.log("จอปฏิเสธ probe (status false) เปิดหน้า QR เชื่อมต่อบนจอค้างไว้แล้วลองใหม่")
+                    } else {
+                        self.log("probe ตอบกลับ \(data.count) ไบต์ ไม่ใช่ status ที่รู้จัก")
+                    }
+                } else if let error {
+                    self.log("อ่านคำตอบ probe พลาด: \(error.localizedDescription)")
+                } else {
+                    self.log("จอปิดสาย probe โดยไม่ตอบ")
+                }
+                conn.cancel()
+                if self.probeConnection === conn { self.probeConnection = nil }
+            }
+        }
+    }
+}
+
+// MARK: - RSA identity (สเปก §9: RSA-1024, SPKI base64, เซ็น HUID แบบ PKCS#1 v1.5 raw)
+
+final class RSAIdentity: @unchecked Sendable {
+    private let privateKey: SecKey
+    let publicKeyBase64: String
+
+    init?() {
+        let attrs: [String: Any] = [
+            kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
+            kSecAttrKeySizeInBits as String: 1024
+        ]
+        var error: Unmanaged<CFError>?
+        guard let priv = SecKeyCreateRandomKey(attrs as CFDictionary, &error),
+              let pub = SecKeyCopyPublicKey(priv) else { return nil }
+        privateKey = priv
+        var pubError: Unmanaged<CFError>?
+        guard let pkcs1 = SecKeyCopyExternalRepresentation(pub, &pubError) as Data?,
+              pkcs1.count == 140 else { return nil }
+        // เติมหัว SubjectPublicKeyInfo 22 ไบต์หน้า PKCS#1 ตามสเปก §9.4
+        let spkiPrefix: [UInt8] = [0x30, 0x81, 0x9f, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48,
+                                   0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x81,
+                                   0x8d, 0x00]
+        publicKeyBase64 = (Data(spkiPrefix) + pkcs1).base64EncodedString()
+    }
+
+    func signHuid(_ huid: String) -> String {
+        var error: Unmanaged<CFError>?
+        guard let sig = SecKeyCreateSignature(
+            privateKey, .rsaSignatureDigestPKCS1v15Raw,
+            Data(huid.utf8) as CFData, &error) as Data? else { return "" }
+        return sig.base64EncodedString()
+    }
+}
