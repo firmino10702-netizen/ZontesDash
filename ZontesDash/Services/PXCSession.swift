@@ -627,7 +627,9 @@ extension PXCSession {
         framesSent = 0
         let enc = H264StreamEncoder()
         encoder = enc
-        enc.onEncodedNALUnit = { [weak self] data, isKey in
+        enc.onDiagnosticLog = { [weak self] msg in Task { @MainActor in self?.log("สื่อ: \(msg)") } }
+        enc.onEncodedAU = { [weak self] au in
+            let data = au.annexBData; let isKey = au.isKeyFrame
             Task { @MainActor in
                 guard let self, self.isRunning else { return }
                 if self.awaitingKeyframe && !isKey { return }
@@ -639,14 +641,14 @@ extension PXCSession {
             }
         }
         location.requestAndStart()
-        enc.configure(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateMbps: 2.5)
+        try? enc.reconfigureAndStart(H264StreamConfig(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateBps: 2_500_000, keyframeIntervalFrames: 30, stripSEI: true, audMode: .universal09F0, enableFileDump: false))
         mediaStarted = true
         renderTask?.cancel()
         renderTask = Task { @MainActor in
             var tick: Int64 = 0
             while !Task.isCancelled, self.isRunning {
                 if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick, speedKmh: self.location.speedKmh, headingDeg: self.location.headingDeg, framesSent: self.framesSent) {
-                    self.encoder?.encode(pixelBuffer: pb, presentationTimeStamp: CMTime(value: tick, timescale: 30))
+                    self.encoder?.encode(pixelBuffer: pb)
                 }
                 tick += 1
                 try? await Task.sleep(nanoseconds: 33_333_333)
