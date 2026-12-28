@@ -88,6 +88,12 @@ final class AppStore: ObservableObject {
             return true
         }
         lastRawQRFields = []
+        // QR คีย์ PKE: ข้อความ 16 ตัวล้วน เก็บเข้าช่องคีย์โดยไม่ลงบันทึกค่า
+        if trimmed.count == 16, trimmed.allSatisfy({ $0.isLetter || $0.isNumber }) {
+            config.pkeAESKey16 = trimmed
+            EventLogger.shared.log("QR คีย์ PKE: รับแล้ว 16 ตัว (ไม่ลงค่า)")
+            return true
+        }
         if trimmed.hasPrefix("WIFI:") {
             let ssid = Self.extractField(prefix: "S:", in: trimmed)
             let pass = Self.extractField(prefix: "P:", in: trimmed)
