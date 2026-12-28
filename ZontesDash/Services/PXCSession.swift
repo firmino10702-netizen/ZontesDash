@@ -38,6 +38,7 @@ final class PXCSession: ObservableObject {
     struct BluetoothGate { var summaryTH = "ยังไม่เชื่อม"; var isAnyBluetoothConnected = false }
     @Published private(set) var bluetoothGate = BluetoothGate()
     private var appStatusTask: Task<Void, Never>?
+    private var carDataConn: NWConnection?
     @Published private(set) var lines: [String] = []
     @Published private(set) var stage = "ยังไม่เริ่ม"
 
@@ -281,7 +282,7 @@ final class PXCSession: ObservableObject {
             stage = cmd == 0x10000 ? "จอเลือกช่องควบคุมแล้ว" : "จอเลือกช่องข้อมูลแล้ว"
             send(conn, cmd: cmd + 1, note: "ตอบรับช่อง")
             startHeartbeat(conn)
-            if cmd == 0x20000 { isCarDataOpen = true; startAppStatus(conn) }
+            if cmd == 0x20000 { isCarDataOpen = true; carDataConn = conn; startAppStatus(conn) }
         case 0x10010: // CLIENT_INFO จากจอ
             log(describe(cmd, payload))
             replyClientInfo(conn, payload: payload)
@@ -293,7 +294,7 @@ final class PXCSession: ObservableObject {
             log("\(describe(cmd, payload)) sn ยาว \(sn.count) ตัว (ไม่ลงค่า)")
             send(conn, cmd: 0x103e1, note: "ตอบรับ CHECK_SN")
             let result = "{\"isOk\":true,\"errCode\":0,\"errMsg\":\"\",\"id\":\(Self.jsonQuoted(sn)),\"client_set\":\"easy_conn\"}"
-            send(conn, cmd: 0x201c0, payload: Data(result.utf8), note: "ผล CHECK_SN isOk")
+            send(carDataConn ?? conn, cmd: 0x201c0, payload: Data(result.utf8), note: "ผล CHECK_SN isOk บน CAR_DATA")
             stage = "ผ่านขั้น CHECK_SN แล้ว รอจอเปิดพอร์ตสื่อ"
         case 0x70000000: // heartbeat จากจอ
             send(conn, cmd: 0x70000001)
@@ -305,9 +306,9 @@ final class PXCSession: ObservableObject {
         case 0x10600: // HU_TIME_SYNC — echo ตามสเปก §13.2
             log(describe(cmd, payload))
             send(conn, cmd: 0x10601, payload: Self.timeSyncReply(payload), note: "นาฬิกาจอ echo")
-        case 0x10450: // HU_QUERY_TIME — ตอบว่างตามค่าเริ่มต้นสเปก §13.4
+        case 0x10450: // HU_QUERY_TIME — ตอบเวลา JSON แบบ Zontes OEM
             log(describe(cmd, payload))
-            send(conn, cmd: 0x10451, note: "ตอบเวลาว่างตามสเปก")
+            send(conn, cmd: 0x10451, payload: Self.zontesTimeJSON(), note: "ตอบเวลา JSON Zontes")
         default: // เฟรมแจ้งเตือนอื่นทุกตัว ตอบ cmd+1 ว่าง (สเปก §11) ไม่งั้นจอไม่เปิดพอร์ตสื่อ
             log("\(describe(cmd, payload)) — ตอบรับทั่วไป")
             send(conn, cmd: cmd &+ 1, note: "ตอบรับทั่วไป cmd+1")
@@ -329,6 +330,17 @@ final class PXCSession: ObservableObject {
                 }
             }
         }
+    }
+
+    static func zontesTimeJSON() -> Data {
+        let now = Date()
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        let zone = TimeZone.current
+        let current = ms + Int64(zone.secondsFromGMT(for: now)) * 1000
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = zone
+        f.dateFormat = "dd.MM.yyyy HH:mm:ss"
+        let dt = f.string(from: now) + String(format: ":%03d", ms % 1000)
+        return Data("{\"time\":\(ms),\"currentTime\":\(current),\"currentTimeZone\":\"\(zone.identifier)\",\"dateTime\":\"\(dt)\"}".utf8)
     }
 
     private func startAppStatus(_ conn: NWConnection) {
