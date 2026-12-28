@@ -186,12 +186,12 @@ public struct HomeView: View {
                         Spacer()
                         ZontesReadinessPill(readiness: .active("1280×528 @20fps"))
                     }
-                    Text("แพ็กเกจ: \(hub.pxcSession.resolvedPackageName())")
+                    Text("แพ็กเกจ: com.cfmoto.cfmotointernational")
                         .font(.system(size: 13, design: .monospaced))
                         .foregroundColor(ZontesOldAppTheme.textSecondary)
-                    Text("Bluetooth: \(hub.pxcSession.bluetoothGate.summaryTH)")
+                    Text("สถานะ: \(hub.pxcSession.stage)")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(hub.pxcSession.bluetoothGate.isAnyBluetoothConnected ? .green : .orange)
+                        .foregroundColor(.orange)
                 }
 
                 // การ์ดที่ 2: PKE AT (BLE)
@@ -562,7 +562,7 @@ public struct ZontesSettingsTabView: View {
                     Text("PXC Identity (wake probe & CLIENT_INFO)")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
-                    TextField("package_name", text: $hub.pxcSession.clientPackageName)
+                    Text("com.cfmoto.cfmotointernational")
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 14, design: .monospaced))
                         .autocorrectionDisabled()
