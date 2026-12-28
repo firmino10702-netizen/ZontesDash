@@ -582,7 +582,7 @@ extension PXCSession {
             func i32(_ o: Int) -> Int { body.count >= o + 4 ? Int(body.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: o, as: Int32.self) }) : 0 }
             let w = u16(0), h = u16(2), fps = i32(4), enc = i32(8)
             let ext: UInt8 = body.count > 29 ? body[29] : 0
-            canvasW = w & ~15; canvasH = h & ~15
+            canvasW = 1280; canvasH = 528
             log("สื่อ: config-capture จอขอ \(w)x\(h) fps=\(fps) encoder=\(enc) ext=\(ext) len=\(body.count) → ตอบ canvas \(canvasW)x\(canvasH)")
             var reply = Data()
             var e = Int32(enc == 0 ? 2 : enc).littleEndian
@@ -641,7 +641,7 @@ extension PXCSession {
             }
         }
         location.requestAndStart()
-        try? enc.reconfigureAndStart(H264StreamConfig(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateBps: 2_500_000, keyframeIntervalFrames: 30, stripSEI: false, audMode: .none, enableFileDump: false))
+        try? enc.reconfigureAndStart(H264StreamConfig(width: Int32(canvasW), height: Int32(canvasH), fps: 20, bitrateBps: 3_000_000, keyframeIntervalFrames: 30, stripSEI: false, audMode: .none, enableFileDump: false))
         mediaStarted = true
         renderTask?.cancel()
         renderTask = Task { @MainActor in
