@@ -38,7 +38,11 @@ final class AppStore: ObservableObject {
 
     init() {
         let storeDefaults = UserDefaults(suiteName: "group.local.zontesdash") ?? .standard
-        self.config = Self.load(BikeConfig.self, from: storeDefaults, key: "bike_config_v1") ?? BikeConfig()
+        var loadedConfig = Self.load(BikeConfig.self, from: storeDefaults, key: "bike_config_v1") ?? BikeConfig()
+        // ย้ายค่าตัวอย่างเก่า 192.168.43.1 (ผิดวงรถจริง) ไปวงที่พิสูจน์แล้ว 192.168.3.x
+        if loadedConfig.tftHost == "192.168.43.1" { loadedConfig.tftHost = "192.168.3.1" }
+        if loadedConfig.dvrBaseURL.contains("192.168.1.254") { loadedConfig.dvrBaseURL = "http://192.168.3.1" }
+        self.config = loadedConfig
         self.fuelLogs = Self.load([FuelLogEntry].self, from: storeDefaults, key: "fuel_logs_v1") ?? []
         self.maintenanceItems = Self.load([MaintenanceItem].self, from: storeDefaults, key: "maintenance_v1") ?? [
             MaintenanceItem(title: "น้ำมันเครื่อง", lastServiceKm: 0, intervalKm: 3000),
