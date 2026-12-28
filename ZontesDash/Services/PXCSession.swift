@@ -632,17 +632,17 @@ extension PXCSession {
                 if self.auQueue.count > 8 { self.auQueue.removeFirst(self.auQueue.count - 8) }
             }
         }
-        enc.configure(width: Int32(canvasW), height: Int32(canvasH), fps: 24, bitrateMbps: 2.5)
+        enc.configure(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateMbps: 2.5)
         mediaStarted = true
         renderTask?.cancel()
         renderTask = Task { @MainActor in
             var tick: Int64 = 0
             while !Task.isCancelled, self.isRunning {
                 if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick) {
-                    self.encoder?.encode(pixelBuffer: pb, presentationTimeStamp: CMTime(value: tick, timescale: 24))
+                    self.encoder?.encode(pixelBuffer: pb, presentationTimeStamp: CMTime(value: tick, timescale: 30))
                 }
                 tick += 1
-                try? await Task.sleep(nanoseconds: 41_666_667)
+                try? await Task.sleep(nanoseconds: 33_333_333)
             }
         }
     }
@@ -673,7 +673,14 @@ extension PXCSession {
         conn.send(content: out, completion: .contentProcessed { _ in })
         framesSent += 1
         if framesSent <= 5 || framesSent % 120 == 0 {
-            log("สื่อ: ส่งเฟรม #\(framesSent) ขนาด \(au.count) ไบต์")
+            var nals: [Int] = []
+            var i = 0
+            while i + 4 < au.count {
+                if au[i] == 0 && au[i+1] == 0 && au[i+2] == 0 && au[i+3] == 1 {
+                    nals.append(Int(au[i+4] & 0x1F)); i += 4
+                } else { i += 1 }
+            }
+            log("สื่อ: ส่งเฟรม #\(framesSent) ขนาด \(au.count) ไบต์ NAL=\(nals)")
         }
     }
 }
