@@ -14,6 +14,7 @@ struct ContentView: View {
                 .tabItem {
                     Label("แดชบอร์ด", systemImage: "rectangle.split.2x1.fill")
                 }
+
             MapHUDView()
                 .tabItem {
                     Label("แผนที่ HUD", systemImage: "map.fill")
@@ -22,6 +23,11 @@ struct ContentView: View {
             GarageLogView()
                 .tabItem {
                     Label("บันทึก", systemImage: "fuelpump.fill")
+                }
+
+            ProbeView()
+                .tabItem {
+                    Label("สำรวจจอ", systemImage: "antenna.radiowaves.left.and.right")
                 }
 
             SettingsView()
