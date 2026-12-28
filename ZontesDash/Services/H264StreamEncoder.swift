@@ -10,9 +10,13 @@ final class H264StreamEncoder {
     private let startCode = Data([0x00, 0x00, 0x00, 0x01])
 
     var onEncodedNALUnit: ((Data, Bool) -> Void)?
+    private var frameCounter = 0
+    private var fpsValue = 30
 
     func configure(width: Int32, height: Int32, fps: Int, bitrateMbps: Double) {
         queue.async { [weak self] in
+            self?.fpsValue = fps
+            self?.frameCounter = 0
             self?.teardownLocked()
 
             var newSession: VTCompressionSession?
@@ -46,13 +50,20 @@ final class H264StreamEncoder {
 
     func encode(pixelBuffer: CVPixelBuffer, presentationTimeStamp: CMTime) {
         queue.async { [weak self] in
-            guard let session = self?.session else { return }
+            guard let self, let session = self.session else { return }
+            self.frameCounter += 1
+            // บังคับ keyframe ทุก 1 วินาทีเอง เพราะ MaxKeyFrameInterval อย่างเดียว
+            // ไม่ทำให้ VideoToolbox ออก IDR ซ้ำบนเครื่องจริง (พิสูจน์ 28 ธ.ค. 2026)
+            let forceKey = (self.frameCounter % max(1, self.fpsValue)) == 1
+            let props: CFDictionary? = forceKey
+                ? [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary
+                : nil
             VTCompressionSessionEncodeFrame(
                 session,
                 imageBuffer: pixelBuffer,
                 presentationTimeStamp: presentationTimeStamp,
                 duration: .invalid,
-                frameProperties: nil,
+                frameProperties: props,
                 sourceFrameRefcon: nil,
                 infoFlagsOut: nil
             )
