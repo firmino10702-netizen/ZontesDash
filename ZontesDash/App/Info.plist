@@ -51,5 +51,12 @@
         <string>bluetooth-central</string>
         <string>audio</string>
     </array>
+    <key>UIAppFonts</key>
+    <array>
+        <string>Sarabun-Regular.ttf</string>
+        <string>Sarabun-Medium.ttf</string>
+        <string>Sarabun-SemiBold.ttf</string>
+        <string>Sarabun-Bold.ttf</string>
+    </array>
 </dict>
 </plist>
