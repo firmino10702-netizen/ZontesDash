@@ -19,6 +19,12 @@ struct HomeView: View {
             }
             .navigationTitle(store.config.bikeName)
             .onAppear { store.wifi.refreshLocalIP() }
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    store.wifi.refreshLocalIP()
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
