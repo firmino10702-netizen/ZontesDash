@@ -19,7 +19,7 @@ targets:
         INFOPLIST_FILE: ZontesDash/App/Info.plist
         CODE_SIGN_ENTITLEMENTS: ZontesDash/App/ZontesDash.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: local.zontesdash.app
-        MARKETING_VERSION: "2.4.0"
+        MARKETING_VERSION: "2.5.0"
         CURRENT_PROJECT_VERSION: "16"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
@@ -35,5 +35,5 @@ targets:
         INFOPLIST_FILE: BroadcastExtension/Info.plist
         CODE_SIGN_ENTITLEMENTS: BroadcastExtension/BroadcastExtension.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: local.zontesdash.app.broadcast
-        MARKETING_VERSION: "2.4.0"
+        MARKETING_VERSION: "2.5.0"
         CURRENT_PROJECT_VERSION: "16"
