@@ -49,7 +49,9 @@ final class PXCSession: ObservableObject {
     var encoder: H264StreamEncoder?
     var auQueue: [(Data, Bool)] = []
     var renderTask: Task<Void, Never>?
-    @Published private(set) var framesSent = 0
+    @Published private(set) var framesSent = 0; keyframesSent = 0; lastNALs = "-"
+    @Published private(set) var keyframesSent = 0
+    @Published private(set) var lastNALs = "-"
     var awaitingKeyframe = true
     var mediaStarted = false
     let location = LocationHUDManager()
@@ -684,6 +686,8 @@ extension PXCSession {
                 nals.append(Int(au[i+4] & 0x1F)); i += 4
             } else { i += 1 }
         }
+        if nals.contains(5) { keyframesSent += 1 }
+        lastNALs = "\(nals)"
         if framesSent <= 5 || framesSent % 30 == 0 || nals.contains(5) {
             log("สื่อ: ส่งเฟรม #\(framesSent) ขนาด \(au.count) ไบต์ NAL=\(nals)")
         }
