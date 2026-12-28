@@ -86,7 +86,7 @@ struct HomeView: View {
             if !store.lastRawQRFields.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(store.lastRawQRFields.enumerated()), id: \.offset) { index, field in
-                        Text("QR [\(index)] \(field)")
+                        Text("QR [\(index)] \(field.isEmpty ? "(ว่าง)" : "• \(field.count) ตัว")")
                             .font(.system(.caption, design: .monospaced))
                     }
                     Button {
