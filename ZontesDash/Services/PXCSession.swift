@@ -28,6 +28,7 @@ import UIKit
 
 @MainActor
 final class PXCSession: ObservableObject {
+    static let shared = PXCSession()
     @Published private(set) var isRunning = false
     @Published private(set) var lines: [String] = []
     @Published private(set) var stage = "ยังไม่เริ่ม"
@@ -48,7 +49,7 @@ final class PXCSession: ObservableObject {
     var encoder: H264StreamEncoder?
     var auQueue: [Data] = []
     var renderTask: Task<Void, Never>?
-    var framesSent = 0
+    @Published private(set) var framesSent = 0
     var awaitingKeyframe = true
     var mediaStarted = false
     let location = LocationHUDManager()
@@ -605,7 +606,7 @@ extension PXCSession {
             log("สื่อ: data-start → เริ่มตัวเข้ารหัสภาพ \(canvasW)x\(canvasH)")
             startVideo()
             sendMedia(conn, cmd: 113)
-            stage = "กำลังส่งภาพขึ้นจอ"
+            stage = "เชื่อมต่อสำเร็จ กำลังส่งภาพขึ้นจอ"
         case 114:
             sendNextFrame(conn)
         case 128:
@@ -640,7 +641,7 @@ extension PXCSession {
         renderTask = Task { @MainActor in
             var tick: Int64 = 0
             while !Task.isCancelled, self.isRunning {
-                if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick, speedKmh: self.location.speedKmh, headingDeg: self.location.headingDeg) {
+                if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick, speedKmh: self.location.speedKmh, headingDeg: self.location.headingDeg, framesSent: self.framesSent) {
                     self.encoder?.encode(pixelBuffer: pb, presentationTimeStamp: CMTime(value: tick, timescale: 30))
                 }
                 tick += 1
@@ -689,7 +690,7 @@ extension PXCSession {
 
 // MARK: - วาดภาพแดชบอร์ดลง pixel buffer
 enum DashFrameRenderer {
-    static func render(width: Int, height: Int, tick: Int64, speedKmh: Double = 0, headingDeg: Double = 0) -> CVPixelBuffer? {
+    static func render(width: Int, height: Int, tick: Int64, speedKmh: Double = 0, headingDeg: Double = 0, framesSent: Int = 0) -> CVPixelBuffer? {
         var pb: CVPixelBuffer?
         let attrs: [CFString: Any] = [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true]
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess, let pb else { return nil }
@@ -731,7 +732,14 @@ enum DashFrameRenderer {
         let dir = dirs[Int(((headingDeg + 22.5).truncatingRemainder(dividingBy: 360)) / 45) % 8]
         draw(ctx, dir, x: colW * 2 + 40, y: h * 0.58, size: h * 0.30, bold: true, color: green)
         draw(ctx, "\(Int(headingDeg.rounded()))°", x: colW * 2 + 44, y: h * 0.36, size: h * 0.13, bold: false, color: .white)
-        draw(ctx, "CONNECTED", x: colW * 2 + 44, y: h * 0.14, size: h * 0.09, bold: true, color: sky)
+        draw(ctx, "CONNECTED", x: colW * 2 + 44, y: h * 0.20, size: h * 0.09, bold: true, color: sky)
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let batt = Int((UIDevice.current.batteryLevel * 100).rounded())
+        draw(ctx, batt >= 0 ? "PHONE \(batt)%" : "PHONE --%", x: colW * 2 + 44, y: h * 0.09, size: h * 0.08, bold: false, color: UIColor(white: 0.85, alpha: 1))
+        draw(ctx, "GPS \(speedKmh > 0 ? "OK" : "WAIT") · F\(framesSent)", x: 36, y: h * 0.03, size: h * 0.07, bold: false, color: UIColor(white: 0.7, alpha: 1))
+        if framesSent < 150 {
+            draw(ctx, "เชื่อมต่อสำเร็จ ✓", x: w * 0.36, y: h * 0.88, size: h * 0.11, bold: true, color: green)
+        }
         // จุดวิ่งยืนยันภาพสด
         let px = 36 + CGFloat(tick % 240) / 240 * (w - 72)
         ctx.setFillColor(CGColor(red: 0.2, green: 0.9, blue: 0.5, alpha: 1))
