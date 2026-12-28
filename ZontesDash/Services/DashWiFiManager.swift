@@ -25,9 +25,9 @@ final class DashWiFiManager: ObservableObject {
         }
         if !password.isEmpty {
             UIPasteboard.general.string = password
-            wifiStatus = "ก๊อปรหัส \(ssid) แล้ว แตะชื่อ Wi-Fi รถในหน้า Settings แล้ววางรหัส"
+            wifiStatus = "ก๊อปรหัสแล้ว แตะชื่อ Wi-Fi รถในหน้า Settings แล้ววางรหัส"
         } else {
-            wifiStatus = "เปิดหน้า Settings แล้วแตะชื่อ Wi-Fi \(ssid)"
+            wifiStatus = "เปิดหน้า Settings แล้วแตะชื่อ Wi-Fi รถ"
         }
         if let url = URL(string: UIApplication.openSettingsURLString) {
             UIApplication.shared.open(url)

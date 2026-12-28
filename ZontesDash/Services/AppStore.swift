@@ -64,9 +64,9 @@ final class AppStore: ObservableObject {
     /// Parse QR format ทั้งแบบมาตรฐาน WIFI:T:WPA;S:SSID;P:PASS;; และแบบ JSON ทั่วไป
     func applyScannedQR(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        lastRawQR = trimmed
-        // บันทึกแบบปิดบังรหัสผ่าน ไม่ให้หลุดเวลาคัดลอกบันทึกส่งต่อ
-        EventLogger.shared.log("สแกน QR ได้: \(Self.redactedQR(trimmed))")
+        lastRawQR = ""
+        // บันทึกเฉพาะโครงสร้าง ไม่ลงค่า QR ดิบ (v1.5)
+        EventLogger.shared.log("สแกน QR: \(Self.describeQR(trimmed))")
         // QR ลิงก์ Carbit: มี ssid/pwd/DVR/machinetype อยู่ในพารามิเตอร์
         if let comps = URLComponents(string: trimmed),
            let items = comps.queryItems,
@@ -75,7 +75,7 @@ final class AppStore: ObservableObject {
             config.wifiPassword = items.first(where: { $0.name == "pwd" })?.value ?? ""
             let dvr = items.first(where: { $0.name == "DVR" })?.value ?? "?"
             let machine = items.first(where: { $0.name == "machinetype" })?.value ?? "?"
-            EventLogger.shared.log("QR Carbit: SSID ตั้งค่าแล้ว DVR=\(dvr) machinetype=\(machine)")
+            EventLogger.shared.log("QR Carbit: ตั้งค่า Wi-Fi แล้ว DVR=\(dvr) machinetype=\(machine)")
             lastRawQRFields = []
             return true
         }
@@ -84,9 +84,7 @@ final class AppStore: ObservableObject {
         if parts.count > 1, parts.last?.isEmpty == true { parts.removeLast() }
         if parts.count == 10, !trimmed.hasPrefix("WIFI:") {
             lastRawQRFields = parts
-            for (index, field) in parts.enumerated() {
-                EventLogger.shared.log("QR ช่อง [\(index)] = \(field)")
-            }
+            EventLogger.shared.log("QR เซมิโคลอน 10 ช่อง ความยาว: \(parts.map { String($0.count) }.joined(separator: ","))")
             return true
         }
         lastRawQRFields = []
@@ -96,7 +94,7 @@ final class AppStore: ObservableObject {
             if let ssid, !ssid.isEmpty {
                 config.wifiSSID = ssid
                 config.wifiPassword = pass ?? ""
-                EventLogger.shared.log("QR Wi-Fi มาตรฐาน SSID=\(ssid)")
+                EventLogger.shared.log("QR Wi-Fi มาตรฐาน: ตั้งค่าแล้ว")
                 return true
             }
         }
@@ -163,16 +161,24 @@ final class AppStore: ObservableObject {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    private static func redactedQR(_ raw: String) -> String {
-        var out = raw
-        for key in ["pwd=", "sn=", "mac=", "ssid=", "name="] {
-            if let range = out.range(of: key) {
-                let tail = out[range.upperBound...]
-                let end = tail.firstIndex(of: "&") ?? tail.endIndex
-                out.replaceSubrange(range.upperBound..<end, with: "***")
-            }
+    private static func describeQR(_ raw: String) -> String {
+        if let comps = URLComponents(string: raw), let items = comps.queryItems, !items.isEmpty {
+            let keys = items.map { "\($0.name)(\($0.value?.count ?? 0))" }.joined(separator: ",")
+            return "ชนิด URL/Carbit พารามิเตอร์: \(keys)"
         }
-        return out
+        if let data = raw.data(using: .utf8),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let keys = json.keys.sorted().map { key -> String in
+                if key == "type", let v = json[key] as? String { return "type=\(v)" }
+                return "\(key)(\(String(describing: json[key] ?? "").count))"
+            }.joined(separator: ",")
+            return "ชนิด JSON คีย์: \(keys)"
+        }
+        let parts = raw.split(separator: ";", omittingEmptySubsequences: false)
+        if parts.count > 1 {
+            return "ชนิดเซมิโคลอน \(parts.count) ช่อง ความยาว: \(parts.map { String($0.count) }.joined(separator: ","))"
+        }
+        return "ชนิดไม่รู้จัก ความยาว \(raw.count) ตัว"
     }
 
     private static func extractField(prefix: String, in source: String) -> String? {

@@ -18,7 +18,7 @@ final class EventLogger: ObservableObject {
 
     func log(_ message: String) {
         let stamp = formatter.string(from: Date())
-        lines.append("[\(stamp)] \(message)")
+        lines.append("[\(stamp)] \(Self.scrub(message))")
         if lines.count > 500 {
             lines.removeFirst(lines.count - 500)
         }
@@ -27,6 +27,23 @@ final class EventLogger: ObservableObject {
     func clear() {
         lines.removeAll()
         log("ล้างบันทึกแล้ว")
+    }
+
+    /// ปิดบังข้อมูลอ่อนไหวตั้งแต่ต้นทางก่อนเข้าบันทึก (v1.5)
+    static func scrub(_ message: String) -> String {
+        var out = message
+        let patterns = [
+            #"(?i)\b(pwd|password|pass|sn|mac|ssid|name|motoData|token|key)\s*[:=]\s*[^\s&,;\]}"]+"#,
+            #"(?i)"(pwd|password|sn|mac|ssid|name|motoData|token)"\s*:\s*"[^"]*""#,
+            #"(?i)\bZT_[A-Za-z0-9_]+"#,
+            #"(?i)\b(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\b"#,
+            #"(?i)\b[0-9a-f]{32,}\b"#,
+            #"[A-Za-z0-9+/]{80,}={0,2}"#
+        ]
+        for pattern in patterns {
+            out = out.replacingOccurrences(of: pattern, with: "***", options: .regularExpression)
+        }
+        return out
     }
 
     var allText: String {
