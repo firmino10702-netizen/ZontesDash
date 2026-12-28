@@ -314,7 +314,7 @@ public struct ZontesBikeScreenTabView: View {
                 }
 
                 // แผงปรับพารามิเตอร์หน้าสำรวจจอ (มี AppVersionBadge และ Bluetooth Gate ในตัว)
-                PXCScreenExplorerDebugPanel(session: hub.pxcSession)
+                AppVersionBadge()
 
                 // การ์ด log ล่าสุด
                 ZontesDarkCard {
