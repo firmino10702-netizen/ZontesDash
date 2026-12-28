@@ -189,15 +189,6 @@ public final class ZontesAppHub: ObservableObject {
         self.vehicleInfo = ZontesVehicleInfoStore()
 
 
-        self.pxcSession.onLog = { [weak self] line in
-            Task { @MainActor in
-                guard let self = self else { return }
-                self.recentPXCLogs.insert(line, at: 0)
-                if self.recentPXCLogs.count > 80 {
-                    self.recentPXCLogs.removeLast(self.recentPXCLogs.count - 80)
-                }
-            }
-        }
 
         self.pkeClient.$lastQuery10008
             .receive(on: DispatchQueue.main)
@@ -208,13 +199,12 @@ public final class ZontesAppHub: ObservableObject {
     }
 
     public func togglePXCStream() {
-        if isPXCStreaming || pxcSession.shouldRenderFrames {
-            pxcSession.stopMediaStream()
+        if isPXCStreaming {
+            pxcSession.stop()
             isPXCStreaming = false
         } else {
             do {
-                try pxcSession.startMediaStreamListener(port: 10920)
-                _ = pxcSession.handleConfigCapture(requestedWidth: 1092, requestedHeight: 456)
+                pxcSession.start(host: "192.168.3.1")
                 isPXCStreaming = true
             } catch {
                 recentPXCLogs.insert("[PXC] เปิดพอร์ต 10920 ไม่สำเร็จ: \(error.localizedDescription)", at: 0)
