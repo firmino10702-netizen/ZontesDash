@@ -51,6 +51,7 @@ final class PXCSession: ObservableObject {
     var framesSent = 0
     var awaitingKeyframe = true
     var mediaStarted = false
+    let location = LocationHUDManager()
 
     private static let listenPorts: [UInt16] = [10922, 10921, 10920]
     private static let maxPayload = 1_048_576
@@ -632,13 +633,14 @@ extension PXCSession {
                 if self.auQueue.count > 8 { self.auQueue.removeFirst(self.auQueue.count - 8) }
             }
         }
+        location.requestAndStart()
         enc.configure(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateMbps: 2.5)
         mediaStarted = true
         renderTask?.cancel()
         renderTask = Task { @MainActor in
             var tick: Int64 = 0
             while !Task.isCancelled, self.isRunning {
-                if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick) {
+                if let pb = DashFrameRenderer.render(width: self.canvasW, height: self.canvasH, tick: tick, speedKmh: self.location.speedKmh, headingDeg: self.location.headingDeg) {
                     self.encoder?.encode(pixelBuffer: pb, presentationTimeStamp: CMTime(value: tick, timescale: 30))
                 }
                 tick += 1
@@ -687,7 +689,7 @@ extension PXCSession {
 
 // MARK: - วาดภาพแดชบอร์ดลง pixel buffer
 enum DashFrameRenderer {
-    static func render(width: Int, height: Int, tick: Int64) -> CVPixelBuffer? {
+    static func render(width: Int, height: Int, tick: Int64, speedKmh: Double = 0, headingDeg: Double = 0) -> CVPixelBuffer? {
         var pb: CVPixelBuffer?
         let attrs: [CFString: Any] = [kCVPixelBufferCGImageCompatibilityKey: true, kCVPixelBufferCGBitmapContextCompatibilityKey: true]
         guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess, let pb else { return nil }
@@ -698,18 +700,42 @@ enum DashFrameRenderer {
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         let w = CGFloat(width), h = CGFloat(height)
-        ctx.setFillColor(CGColor(red: 0.04, green: 0.06, blue: 0.10, alpha: 1))
+        // แบบสามช่องตามที่ Gemini Neon เสนอและวีอนุมัติ 28 ธ.ค. 2026
+        // ซ้ายนำทาง กลางความเร็วตัวใหญ่ ขวาทิศ/เวลา พื้นดำอ่านแวบเดียวจบ
+        ctx.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        ctx.setFillColor(CGColor(red: 1, green: 0.45, blue: 0.05, alpha: 1))
-        ctx.fill(CGRect(x: 0, y: h - 10, width: w, height: 10))
-        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
-        draw(ctx, "ZontesDash", x: 48, y: h - 110, size: h * 0.16, bold: true, color: .white)
-        draw(ctx, f.string(from: Date()), x: 48, y: h * 0.38, size: h * 0.30, bold: true, color: UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1))
-        draw(ctx, "368G ETC 2026 · เชื่อมต่อแล้ว", x: 50, y: h * 0.16, size: h * 0.09, bold: false, color: UIColor(white: 0.85, alpha: 1))
-        // จุดวิ่งยืนยันภาพเคลื่อนไหว
-        let px = 48 + CGFloat(tick % 240) / 240 * (w - 96)
+        let colW = w / 3
+        ctx.setStrokeColor(CGColor(red: 0.25, green: 0.25, blue: 0.28, alpha: 1))
+        ctx.setLineWidth(2)
+        for x in [colW, colW * 2] {
+            ctx.move(to: CGPoint(x: x, y: 24)); ctx.addLine(to: CGPoint(x: x, y: h - 24)); ctx.strokePath()
+        }
+        let green = UIColor(red: 0, green: 0.78, blue: 0.33, alpha: 1)
+        let gold = UIColor(red: 1, green: 0.84, blue: 0, alpha: 1)
+        let sky = UIColor(red: 0.31, green: 0.76, blue: 0.97, alpha: 1)
+        // ซ้าย: ลูกศรนำทาง + เวลา
+        draw(ctx, "↑", x: colW * 0.32, y: h * 0.52, size: h * 0.42, bold: true, color: green)
+        draw(ctx, "ROUTE", x: 36, y: h * 0.30, size: h * 0.10, bold: true, color: .white)
+        let f = DateFormatter(); f.dateFormat = "HH:mm"
+        draw(ctx, f.string(from: Date()), x: 36, y: h * 0.12, size: h * 0.13, bold: false, color: sky)
+        // กลาง: ความเร็ว GPS จริง เกิน 100 เปลี่ยนเป็นทอง
+        let speed = Int(speedKmh.rounded())
+        let speedText = "\(speed)"
+        let speedSize = h * 0.52
+        let speedW = CGFloat(speedText.count) * speedSize * 0.58
+        draw(ctx, speedText, x: colW + (colW - speedW) / 2, y: h * 0.34, size: speedSize, bold: true,
+             color: speed > 100 ? gold : .white)
+        draw(ctx, "km/h", x: colW + colW * 0.38, y: h * 0.14, size: h * 0.11, bold: false, color: UIColor(white: 0.8, alpha: 1))
+        // ขวา: ทิศ + สถานะ
+        let dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        let dir = dirs[Int(((headingDeg + 22.5).truncatingRemainder(dividingBy: 360)) / 45) % 8]
+        draw(ctx, dir, x: colW * 2 + 40, y: h * 0.58, size: h * 0.30, bold: true, color: green)
+        draw(ctx, "\(Int(headingDeg.rounded()))°", x: colW * 2 + 44, y: h * 0.36, size: h * 0.13, bold: false, color: .white)
+        draw(ctx, "CONNECTED", x: colW * 2 + 44, y: h * 0.14, size: h * 0.09, bold: true, color: sky)
+        // จุดวิ่งยืนยันภาพสด
+        let px = 36 + CGFloat(tick % 240) / 240 * (w - 72)
         ctx.setFillColor(CGColor(red: 0.2, green: 0.9, blue: 0.5, alpha: 1))
-        ctx.fillEllipse(in: CGRect(x: px, y: 28, width: 22, height: 22))
+        ctx.fillEllipse(in: CGRect(x: px, y: 14, width: 16, height: 16))
         return pb
     }
 
