@@ -318,7 +318,7 @@ struct ZontesBikeScreenTabView: View {
                         .foregroundColor(ZontesOldAppTheme.textSecondary)
                 }
 
-                PXCScreenExplorerDebugPanel(session: hub.pxcSession)
+                AppVersionBadge()
 
                 ZontesDarkCard {
                     HStack {
