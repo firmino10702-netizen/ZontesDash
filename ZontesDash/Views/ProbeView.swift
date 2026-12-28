@@ -12,7 +12,7 @@ struct ProbeView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { AppVersionBadge(style: .footer) }
+                Section { LegacyAppVersionBadge(style: .footer) }
                 Section("สำรวจพอร์ตจอรถ (อ่านอย่างเดียว)") {
                     TextField("IP จอรถตัวคาดการณ์", text: $host)
                         .keyboardType(.decimalPad)
