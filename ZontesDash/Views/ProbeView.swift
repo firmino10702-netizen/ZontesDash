@@ -3,6 +3,7 @@ import SwiftUI
 struct ProbeView: View {
     @StateObject private var probe = BikeProbe()
     @StateObject private var pxc = PXCProbe()
+    @StateObject private var session = PXCSession()
     @StateObject private var wide = WidePortScan()
     @StateObject private var listen = Listen8081()
     @State private var host = "192.168.3.1"
@@ -65,6 +66,29 @@ struct ProbeView: View {
                             UIPasteboard.general.string = pxc.exportText
                         }
                         ForEach(Array(pxc.lines.reversed().enumerated()), id: \.offset) { _, line in
+                            Text(line).font(.caption.monospaced())
+                        }
+                    }
+                }
+
+                Section("เซสชัน PXC เต็มรูปแบบ (ทักทายกับจอ)") {
+                    Text("เปิดหน้าเชื่อมต่อ/QR บนจอรถค้างไว้ เกาะ Wi-Fi รถ แล้วกดเริ่มเซสชัน แอปจะตอบทักทายจอครบขั้น (ช่องควบคุม, แนะนำตัว, heartbeat) และรอจอเปิดพอร์ตสื่อ ยังไม่ส่งภาพในเวอร์ชันนี้ สถานะ: \(session.stage)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Button(session.isRunning ? "เซสชันกำลังวิ่ง…" : "เริ่มเซสชัน PXC") {
+                            session.start(host: host)
+                        }
+                        .disabled(session.isRunning)
+                        Spacer()
+                        if session.isRunning {
+                            Button("หยุด", role: .destructive) { session.stop() }
+                        }
+                    }
+                    if !session.lines.isEmpty {
+                        Button("คัดลอกบันทึกเซสชัน PXC") {
+                            UIPasteboard.general.string = session.exportText
+                        }
+                        ForEach(Array(session.lines.reversed().enumerated()), id: \.offset) { _, line in
                             Text(line).font(.caption.monospaced())
                         }
                     }
