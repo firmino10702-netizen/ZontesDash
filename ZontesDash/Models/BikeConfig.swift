@@ -7,7 +7,7 @@ struct BikeConfig: Codable, Equatable {
     var wifiPassword: String = ""
 
     /// ปลายทางสตรีมภาพบนจอ TFT (ใส่ค่าจริงหลังแกะโปรโตคอลด้วย tools/zt_probe.py)
-    var tftHost: String = "192.168.43.1"
+    var tftHost: String = "192.168.3.1"
     var tftPort: UInt16 = 8080
     var useUDP: Bool = false
 
@@ -18,7 +18,7 @@ struct BikeConfig: Codable, Equatable {
     var streamBitrateMbps: Double = 3.0
 
     /// ปลายทางกล้อง DVR บน Wi-Fi รถ
-    var dvrBaseURL: String = "http://192.168.1.254"
+    var dvrBaseURL: String = "http://192.168.3.1"
 
     /// Bluetooth PKE (ต้องใส่คีย์ AES 16 ตัวอักษรจากรถของคุณเอง)
     var bleDeviceNamePrefix: String = "ZONTES"
