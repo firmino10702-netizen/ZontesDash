@@ -46,10 +46,10 @@ struct HomeView: View {
                 QRScannerSheet { code in
                     if store.applyScannedQR(code) {
                         scanBanner = store.lastRawQRFields.isEmpty
-                            ? "บันทึก Wi-Fi: \(store.config.wifiSSID)"
-                            : "เก็บ QR ดิบ 5 ช่องแล้ว ดูในการ์ด TFT"
+                            ? "บันทึก Wi-Fi รถแล้ว"
+                            : "เก็บโครงสร้าง QR แล้ว ดูในการ์ด TFT"
                     } else {
-                        scanBanner = "อ่าน QR ได้ แต่รูปแบบยังไม่ตรง: \(code.prefix(40))"
+                        scanBanner = "อ่าน QR ได้ แต่รูปแบบยังไม่ตรง (ความยาว \(code.count) ตัว)"
                     }
                 }
             }
@@ -74,7 +74,7 @@ struct HomeView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Wi-Fi: \(store.config.wifiSSID.isEmpty ? "ยังไม่ได้ตั้งค่า" : store.config.wifiSSID)")
+                Text("Wi-Fi: \(store.config.wifiSSID.isEmpty ? "ยังไม่ได้ตั้งค่า" : "ตั้งค่าแล้ว (ปิดบังชื่อ)")")
                 Text("สถานะ Wi-Fi: \(store.wifi.wifiStatus)")
                 Text("ปลายทาง: \(store.config.tftHost):\(store.config.tftPort) (\(store.config.useUDP ? "UDP" : "TCP"))")
                 Text("สตรีม: \(store.wifi.streamStatus)")
@@ -89,12 +89,6 @@ struct HomeView: View {
                         Text("QR [\(index)] \(field.isEmpty ? "(ว่าง)" : "• \(field.count) ตัว")")
                             .font(.system(.caption, design: .monospaced))
                     }
-                    Button {
-                        UIPasteboard.general.string = store.lastRawQR
-                    } label: {
-                        Label("คัดลอก QR ดิบ", systemImage: "doc.on.doc")
-                    }
-                    .font(.caption)
                 }
             }
 
