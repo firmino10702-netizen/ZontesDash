@@ -104,7 +104,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     private struct SharedConfig: Decodable {
-        var tftHost: String = "192.168.43.1"
+        var tftHost: String = "192.168.3.1"
         var tftPort: UInt16 = 8080
         var useUDP: Bool = false
         var streamWidth: Int32 = 1280
