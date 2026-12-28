@@ -32,6 +32,11 @@ final class PXCSession: ObservableObject {
     @Published private(set) var isRunning = false
     @Published var clientPackageName = "com.cfmoto.cfmotointernational"
     @Published private(set) var appStatusSent = 0
+    @Published private(set) var isCarDataOpen = false
+    var appStatusSentCount: Int { appStatusSent }
+    @Published private(set) var appStatusAckCount = 0
+    struct BluetoothGate { var summaryTH = "ยังไม่เชื่อม"; var isAnyBluetoothConnected = false }
+    @Published private(set) var bluetoothGate = BluetoothGate()
     private var appStatusTask: Task<Void, Never>?
     @Published private(set) var lines: [String] = []
     @Published private(set) var stage = "ยังไม่เริ่ม"
@@ -276,7 +281,7 @@ final class PXCSession: ObservableObject {
             stage = cmd == 0x10000 ? "จอเลือกช่องควบคุมแล้ว" : "จอเลือกช่องข้อมูลแล้ว"
             send(conn, cmd: cmd + 1, note: "ตอบรับช่อง")
             startHeartbeat(conn)
-            if cmd == 0x20000 { startAppStatus(conn) }
+            if cmd == 0x20000 { isCarDataOpen = true; startAppStatus(conn) }
         case 0x10010: // CLIENT_INFO จากจอ
             log(describe(cmd, payload))
             replyClientInfo(conn, payload: payload)
@@ -292,7 +297,10 @@ final class PXCSession: ObservableObject {
             stage = "ผ่านขั้น CHECK_SN แล้ว รอจอเปิดพอร์ตสื่อ"
         case 0x70000000: // heartbeat จากจอ
             send(conn, cmd: 0x70000001)
-        case 0x70000001, 0x201c1, 0x20021: // ack ที่ไม่ต้องตอบ (รวม APPSTATUS ack)
+        case 0x20021:
+            appStatusAckCount += 1
+            if appStatusAckCount <= 3 { log("จอตอบ APPSTATUS ack ครั้งที่ \(appStatusAckCount)") }
+        case 0x70000001, 0x201c1: // ack ที่ไม่ต้องตอบ
             break
         case 0x10600: // HU_TIME_SYNC — echo ตามสเปก §13.2
             log(describe(cmd, payload))
