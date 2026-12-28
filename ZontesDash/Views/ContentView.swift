@@ -42,8 +42,8 @@ struct ContentView: View {
     @StateObject private var hub: ZontesAppHub
     @State private var selectedTab: ZontesMainTab = .home
 
-    public init(hub: ZontesAppHub = ZontesAppHub()) {
-        _hub = StateObject(wrappedValue: hub)
+    @MainActor public init() {
+        _hub = StateObject(wrappedValue: ZontesAppHub())
     }
 
     public var body: some View {
