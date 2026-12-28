@@ -641,7 +641,7 @@ extension PXCSession {
             }
         }
         location.requestAndStart()
-        try? enc.reconfigureAndStart(H264StreamConfig(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateBps: 2_500_000, keyframeIntervalFrames: 30, stripSEI: true, audMode: .universal09F0, enableFileDump: false))
+        try? enc.reconfigureAndStart(H264StreamConfig(width: Int32(canvasW), height: Int32(canvasH), fps: 30, bitrateBps: 1_000_000, keyframeIntervalFrames: 30, stripSEI: true, audMode: .none, enableFileDump: false))
         mediaStarted = true
         renderTask?.cancel()
         renderTask = Task { @MainActor in
