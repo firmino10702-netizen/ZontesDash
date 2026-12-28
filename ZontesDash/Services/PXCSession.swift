@@ -47,7 +47,7 @@ final class PXCSession: ObservableObject {
     var canvasW = 1280
     var canvasH = 528
     var encoder: H264StreamEncoder?
-    var auQueue: [Data] = []
+    var auQueue: [(Data, Bool)] = []
     var renderTask: Task<Void, Never>?
     @Published private(set) var framesSent = 0
     var awaitingKeyframe = true
@@ -630,8 +630,10 @@ extension PXCSession {
                 guard let self, self.isRunning else { return }
                 if self.awaitingKeyframe && !isKey { return }
                 if isKey { self.awaitingKeyframe = false }
-                self.auQueue.append(data)
-                if self.auQueue.count > 8 { self.auQueue.removeFirst(self.auQueue.count - 8) }
+                self.auQueue.append((data, isKey))
+                while self.auQueue.count > 8 {
+                    if let idx = self.auQueue.firstIndex(where: { !$0.1 }) { self.auQueue.remove(at: idx) } else { self.auQueue.removeFirst() }
+                }
             }
         }
         location.requestAndStart()
@@ -668,21 +670,21 @@ extension PXCSession {
 
     func writeFrame(_ conn: NWConnection) {
         guard !auQueue.isEmpty else { return }
-        let au = auQueue.removeFirst()
+        let au = auQueue.removeFirst().0
         var out = Data()
         var size = Int32(au.count).littleEndian
         withUnsafeBytes(of: &size) { out.append(contentsOf: $0) }
         out.append(au)
         conn.send(content: out, completion: .contentProcessed { _ in })
         framesSent += 1
-        if framesSent <= 5 || framesSent % 30 == 0 {
-            var nals: [Int] = []
-            var i = 0
-            while i + 4 < au.count {
-                if au[i] == 0 && au[i+1] == 0 && au[i+2] == 0 && au[i+3] == 1 {
-                    nals.append(Int(au[i+4] & 0x1F)); i += 4
-                } else { i += 1 }
-            }
+        var nals: [Int] = []
+        var i = 0
+        while i + 4 < au.count {
+            if au[i] == 0 && au[i+1] == 0 && au[i+2] == 0 && au[i+3] == 1 {
+                nals.append(Int(au[i+4] & 0x1F)); i += 4
+            } else { i += 1 }
+        }
+        if framesSent <= 5 || framesSent % 30 == 0 || nals.contains(5) {
             log("สื่อ: ส่งเฟรม #\(framesSent) ขนาด \(au.count) ไบต์ NAL=\(nals)")
         }
     }
