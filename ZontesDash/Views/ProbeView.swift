@@ -87,7 +87,7 @@ struct ProbeView: View {
                     if session.isRunning {
                         HStack(spacing: 8) {
                             Circle().fill(session.framesSent > 0 ? Color.green : Color.orange).frame(width: 12, height: 12)
-                            Text(session.framesSent > 0 ? "เชื่อมต่อสำเร็จ · ส่งภาพแล้ว \(session.framesSent) เฟรม" : "กำลังเชื่อมต่อ… \(session.stage)")
+                            Text(session.framesSent > 0 ? "เชื่อมต่อสำเร็จ · เฟรม \(session.framesSent) · คีย์ \(session.keyframesSent) · NAL \(session.lastNALs)" : "กำลังเชื่อมต่อ… \(session.stage)")
                                 .font(.headline)
                         }
                         .padding(10)
