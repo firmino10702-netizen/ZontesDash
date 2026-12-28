@@ -9,14 +9,14 @@ import AVKit
 
 // MARK: - 1. Tab Definition (5 แท็บ ปุ่มกลางคือ "จอรถ" วงกลมฟ้าใหญ่ยื่นขึ้น)
 
-public enum ZontesMainTab: Int, CaseIterable {
+enum ZontesMainTab: Int, CaseIterable {
     case home = 0
     case vehicle = 1
     case bikeScreen = 2   // ปุ่มกลางวงกลมฟ้าใหญ่ยื่นขึ้น
     case camera = 3
     case settings = 4
 
-    public var title: String {
+    var title: String {
         switch self {
         case .home: return "หน้าหลัก"
         case .vehicle: return "ข้อมูลรถ"
@@ -26,7 +26,7 @@ public enum ZontesMainTab: Int, CaseIterable {
         }
     }
 
-    public var outlineIcon: String {
+    var outlineIcon: String {
         switch self {
         case .home: return "house"
         case .vehicle: return "bicycle"
@@ -39,7 +39,7 @@ public enum ZontesMainTab: Int, CaseIterable {
 
 // MARK: - 2. ContentView (Root Shell + Floating 5-Tab Bar)
 
-public struct ContentView: View {
+struct ContentView: View {
     @StateObject private var hub: ZontesAppHub
     @State private var selectedTab: ZontesMainTab = .home
 
@@ -47,7 +47,7 @@ public struct ContentView: View {
         _hub = StateObject(wrappedValue: ZontesAppHub())
     }
 
-    public var body: some View {
+    var body: some View {
         ZStack(alignment: .bottom) {
             ZontesOldAppTheme.background
                 .ignoresSafeArea()
@@ -156,11 +156,11 @@ private struct ZontesFloatingTabBar: View {
 
 // MARK: - 4. HomeView (พื้นดำ หัวข้อใหญ่ซ้าย ปุ่มฟ้าเต็มความกว้าง การ์ดเรียงลงมา)
 
-public struct HomeView: View {
+struct HomeView: View {
     @ObservedObject var hub: ZontesAppHub
     let onOpenBikeScreen: () -> Void
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ZontesPageHeader(
@@ -278,10 +278,10 @@ public struct HomeView: View {
 
 // MARK: - 5. Tab กลาง: หน้า "จอรถ" (หัวข้อใหญ่ซ้าย + ป้ายเวอร์ชัน Bundle + ปุ่มฟ้าใหญ่ + การ์ดเรียงลงมา)
 
-public struct ZontesBikeScreenTabView: View {
+struct ZontesBikeScreenTabView: View {
     @ObservedObject var hub: ZontesAppHub
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ZontesPageHeader(
@@ -352,10 +352,10 @@ public struct ZontesBikeScreenTabView: View {
 
 // MARK: - 6. Tab 2: ข้อมูลรถ + PKE AT + ลมยาง + ปุ่มแฮนด์
 
-public struct ZontesVehicleAndPKETabView: View {
+struct ZontesVehicleAndPKETabView: View {
     @ObservedObject var hub: ZontesAppHub
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ZontesPageHeader(
@@ -431,10 +431,10 @@ public struct ZontesVehicleAndPKETabView: View {
 
 // MARK: - 7. Tab 4: กล้องหลัง (DVR=3 โครงพร้อมใช้ — ไม่เดา URL)
 
-public struct ZontesRearCameraTabView: View {
+struct ZontesRearCameraTabView: View {
     @ObservedObject var camera: ZontesRearCameraManager
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ZontesPageHeader(
@@ -500,11 +500,11 @@ public struct ZontesRearCameraTabView: View {
 
 // MARK: - 8. Tab 5: ตั้งค่า (เวอร์ชันจาก Bundle + Package Name + สถานะทุกระบบ)
 
-public struct ZontesSettingsTabView: View {
+struct ZontesSettingsTabView: View {
     @ObservedObject var hub: ZontesAppHub
     @State private var mcuKeyInput: String = ""
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ZontesPageHeader(
