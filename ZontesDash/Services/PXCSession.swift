@@ -49,7 +49,7 @@ final class PXCSession: ObservableObject {
     var encoder: H264StreamEncoder?
     var auQueue: [(Data, Bool)] = []
     var renderTask: Task<Void, Never>?
-    @Published private(set) var framesSent = 0; keyframesSent = 0; lastNALs = "-"
+    @Published private(set) var framesSent = 0
     @Published private(set) var keyframesSent = 0
     @Published private(set) var lastNALs = "-"
     var awaitingKeyframe = true
