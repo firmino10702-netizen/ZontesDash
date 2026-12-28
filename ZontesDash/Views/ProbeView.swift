@@ -3,7 +3,7 @@ import SwiftUI
 struct ProbeView: View {
     @StateObject private var probe = BikeProbe()
     @StateObject private var pxc = PXCProbe()
-    @StateObject private var session = PXCSession()
+    @ObservedObject private var session = PXCSession.shared
     @StateObject private var wide = WidePortScan()
     @StateObject private var listen = Listen8081()
     @State private var host = "192.168.3.1"
@@ -83,6 +83,17 @@ struct ProbeView: View {
                         if session.isRunning {
                             Button("หยุด", role: .destructive) { session.stop() }
                         }
+                    }
+                    if session.isRunning {
+                        HStack(spacing: 8) {
+                            Circle().fill(session.framesSent > 0 ? Color.green : Color.orange).frame(width: 12, height: 12)
+                            Text(session.framesSent > 0 ? "เชื่อมต่อสำเร็จ · ส่งภาพแล้ว \(session.framesSent) เฟรม" : "กำลังเชื่อมต่อ… \(session.stage)")
+                                .font(.headline)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background((session.framesSent > 0 ? Color.green : Color.orange).opacity(0.15))
+                        .cornerRadius(10)
                     }
                     if !session.lines.isEmpty {
                         Button("คัดลอกบันทึกเซสชัน PXC") {
