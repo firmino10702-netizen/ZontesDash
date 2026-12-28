@@ -13,7 +13,7 @@ struct LegacyHomeView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     connectionCard
-                    AppVersionBadge(style: .footer)
+                    LegacyAppVersionBadge(style: .footer)
                     bleControlCard
                     dvrCard
                 }
