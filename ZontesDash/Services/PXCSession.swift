@@ -675,7 +675,7 @@ extension PXCSession {
         out.append(au)
         conn.send(content: out, completion: .contentProcessed { _ in })
         framesSent += 1
-        if framesSent <= 5 || framesSent % 120 == 0 {
+        if framesSent <= 5 || framesSent % 30 == 0 {
             var nals: [Int] = []
             var i = 0
             while i + 4 < au.count {
