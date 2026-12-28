@@ -190,6 +190,9 @@ final class ZontesAppHub: ObservableObject {
 
 
 
+        self.pxcSession.$framesSent.receive(on: DispatchQueue.main).sink { [weak self] v in self?.framesSentCount = v }.store(in: &cancellables)
+        self.pxcSession.$isRunning.receive(on: DispatchQueue.main).sink { [weak self] v in self?.isPXCStreaming = v }.store(in: &cancellables)
+        self.pxcSession.$lines.receive(on: DispatchQueue.main).sink { [weak self] v in self?.recentPXCLogs = Array(v.suffix(40).reversed()) }.store(in: &cancellables)
         self.pkeClient.$lastQuery10008
             .receive(on: DispatchQueue.main)
             .sink { [weak self] res in
