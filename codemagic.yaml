@@ -69,3 +69,18 @@ workflows:
             -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath build-sim \
             CODE_SIGNING_ALLOWED=NO
+      - name: Simulator screenshot
+        script: |
+          SIM_ID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          xcrun simctl boot "$SIM_ID" || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          APP_PATH=$(find build-sim/Build/Products -maxdepth 2 -name "ZontesDash.app" | head -n 1)
+          echo "App: $APP_PATH"
+          xcrun simctl install "$SIM_ID" "$APP_PATH"
+          xcrun simctl launch "$SIM_ID" local.zontesdash.app
+          sleep 5
+          mkdir -p screenshots
+          xcrun simctl io "$SIM_ID" screenshot screenshots/zontesdash-home.png
+          ls -lh screenshots/
+    artifacts:
+      - screenshots/*.png
