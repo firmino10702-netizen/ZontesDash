@@ -1,16 +1,13 @@
 //
 //  SarabunFont.swift
-//  ZontesDash — ฟอนต์ Sarabun สำหรับใช้งานทั้งแอป (SwiftUI + UIKit)
+//  ZontesDash — ฟอนต์ Sarabun ทั้งแอป + ตัวอ่านเลขเวอร์ชันจาก Bundle.main (ห้ามเขียนเลขตายตัว)
 //
 
 import SwiftUI
 import UIKit
 
-enum SarabunWeight {
-    case regular
-    case medium
-    case semibold
-    case bold
+public enum SarabunWeight {
+    case regular, medium, semibold, bold
 
     public var postScriptName: String {
         switch self {
@@ -31,42 +28,24 @@ enum SarabunWeight {
     }
 }
 
-extension Font {
-    /// ใช้แทน .system(size:weight:) เพื่อให้ทั้งแอปแสดงผลด้วยฟอนต์ Sarabun
+public extension Font {
     static func sarabun(_ size: CGFloat, weight: SarabunWeight = .regular) -> Font {
         .custom(weight.postScriptName, size: size)
     }
 }
 
-extension UIFont {
-    /// สำหรับ UIKit / CoreGraphics (เช่น Test Pattern หรือ Canvas)
+public extension UIFont {
     static func sarabun(size: CGFloat, weight: SarabunWeight = .regular) -> UIFont {
         UIFont(name: weight.postScriptName, size: size)
             ?? UIFont.systemFont(ofSize: size, weight: weight.fallbackUIWeight)
     }
 }
 
-/// Modifier ตั้งค่าฟอนต์เริ่มต้นของทั้งหน้าจอเป็น Sarabun
-struct ZontesSarabunAppFontModifier: ViewModifier {
-    let baseSize: CGFloat
-
-    public func body(content: Content) -> some View {
-        content.font(.sarabun(baseSize, weight: .regular))
-    }
-}
-
-extension View {
-    func zontesSarabunAppFont(baseSize: CGFloat = 16) -> some View {
-        modifier(ZontesSarabunAppFontModifier(baseSize: baseSize))
-    }
-}
-
-/// ตรวจตอนเปิดแอปว่าไฟล์ฟอนต์ Sarabun ลงทะเบียนใน Info.plist / Bundle ครบหรือยัง
-enum SarabunFontVerifier {
+public enum SarabunFontVerifier {
     public static func missingFontNames() -> [String] {
-        let required: [SarabunWeight] = [.regular, .medium, .semibold, .bold]
-        return required.compactMap { weight in
-            UIFont(name: weight.postScriptName, size: 16) == nil ? weight.postScriptName : nil
+        let weights: [SarabunWeight] = [.regular, .medium, .semibold, .bold]
+        return weights.compactMap { w in
+            UIFont(name: w.postScriptName, size: 16) == nil ? w.postScriptName : nil
         }
     }
 }

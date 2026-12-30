@@ -1,106 +1,110 @@
-import UIKit
 //
 //  ContentView.swift
-//  ZontesDash — เลย์เอาต์สไตล์แอปเก่า + ฟอนต์ Sarabun ทั้งแอป + ป้ายเวอร์ชันจาก Bundle.main
+//  ZontesDash — Smart Auto Style UI (ฟอนต์ Sarabun ทั้งแอป + แถบแท็บล่างลอยมน 5 แท็บ)
+//  เชื่อมต่อ PXCSession.shared โดยตรง พร้อมปุ่มคัดลอกบันทึก และป้ายเวอร์ชันจาก Bundle.main ทุกหน้า
 //
 
 import SwiftUI
 import AVKit
+import PhotosUI
 
-// MARK: - 1. Tab Definition (5 แท็บ ปุ่มกลางวงกลมฟ้าใหญ่ยื่นขึ้น)
+// MARK: - 1. 5 Tabs (รถ / จอรถ / ปุ่มกลางวงกลมฟ้าใหญ่ยื่นขึ้น / ดูแลรถ / บัญชี)
 
-enum ZontesMainTab: Int, CaseIterable {
-    case home = 0
-    case vehicle = 1
-    case bikeScreen = 2
-    case camera = 3
-    case settings = 4
+public enum SmartAutoTab: Int, CaseIterable {
+    case bike = 0          // รถ (หน้าแรก)
+    case screen = 1        // จอรถ
+    case quickCast = 2     // ปุ่มกลางวงกลมฟ้าใหญ่ยื่นขึ้น
+    case care = 3          // ดูแลรถ
+    case account = 4       // บัญชี
 
     public var title: String {
         switch self {
-        case .home: return "หน้าหลัก"
-        case .vehicle: return "ข้อมูลรถ"
-        case .bikeScreen: return "จอรถ"
-        case .camera: return "กล้อง"
-        case .settings: return "ตั้งค่า"
+        case .bike: return "รถ"
+        case .screen: return "จอรถ"
+        case .quickCast: return "ส่งภาพ"
+        case .care: return "ดูแลรถ"
+        case .account: return "บัญชี"
         }
     }
 
     public var outlineIcon: String {
         switch self {
-        case .home: return "house"
-        case .vehicle: return "bicycle"
-        case .bikeScreen: return "display"
-        case .camera: return "video"
-        case .settings: return "gearshape"
+        case .bike: return "bicycle"
+        case .screen: return "display"
+        case .quickCast: return "dot.radiowaves.left.and.right"
+        case .care: return "wrench.and.screwdriver"
+        case .account: return "person"
         }
     }
 }
 
-// MARK: - 2. ContentView (Root Shell + Sarabun App-Wide + Floating 5-Tab Bar)
+// MARK: - 2. ContentView (Root Shell)
 
-struct ContentView: View {
-    @StateObject private var hub: ZontesAppHub
-    @State private var selectedTab: ZontesMainTab = .home
+public struct ContentView: View {
+    @ObservedObject private var session = PXCSession.shared
+    @StateObject private var subsystems = ZontesSubsystemsStore()
+    @State private var selectedTab: SmartAutoTab = .bike
 
-    @MainActor public init() {
-        _hub = StateObject(wrappedValue: ZontesAppHub())
-    }
+    public init() {}
 
     public var body: some View {
         ZStack(alignment: .bottom) {
-            ZontesOldAppTheme.background
+            SmartAutoTheme.bg
                 .ignoresSafeArea()
 
             Group {
                 switch selectedTab {
-                case .home:
-                    HomeView(hub: hub, onOpenBikeScreen: { selectedTab = .bikeScreen })
-                case .vehicle:
-                    ZontesVehicleAndPKETabView(hub: hub)
-                case .bikeScreen:
-                    ZontesBikeScreenTabView(hub: hub)
-                case .camera:
-                    ZontesRearCameraTabView(camera: hub.rearCamera)
-                case .settings:
-                    ZontesSettingsTabView(hub: hub)
+                case .bike:
+                    BikeHomeTabView(
+                        session: session,
+                        subsystems: subsystems,
+                        onOpenScreenTab: { selectedTab = .screen }
+                    )
+                case .screen, .quickCast:
+                    BikeScreenTabView(session: session, subsystems: subsystems)
+                case .care:
+                    BikeCareTabView(session: session, subsystems: subsystems)
+                case .account:
+                    AccountAndSetupTabView(session: session, subsystems: subsystems)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            ZontesFloatingTabBar(selectedTab: $selectedTab)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 8)
+            SmartAutoFloatingTabBar(
+                selectedTab: $selectedTab,
+                isStreaming: session.isRunning,
+                onCenterTap: {
+                    selectedTab = .screen
+                }
+            )
+            .padding(.horizontal, 14)
+            .padding(.bottom, 8)
         }
-        .zontesSarabunAppFont(baseSize: 16)
+        .font(.sarabun(16, weight: .regular))
         .preferredColorScheme(.dark)
-        .onAppear {
-            let missing = SarabunFontVerifier.missingFontNames()
-            if !missing.isEmpty {
-                hub.recentPXCLogs.insert("[FONT] ไม่พบฟอนต์ใน Bundle: \(missing.joined(separator: ", "))", at: 0)
-            }
-        }
     }
 }
 
-// MARK: - 3. Floating Rounded 5-Tab Bar
+// MARK: - 3. Floating Rounded 5-Tab Bar (ปุ่มกลางวงกลมฟ้าใหญ่ยื่นขึ้น)
 
-private struct ZontesFloatingTabBar: View {
-    @Binding var selectedTab: ZontesMainTab
+private struct SmartAutoFloatingTabBar: View {
+    @Binding var selectedTab: SmartAutoTab
+    let isStreaming: Bool
+    let onCenterTap: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
-            tabItem(.home)
-            tabItem(.vehicle)
-            centerBlueCircleTab
-            tabItem(.camera)
-            tabItem(.settings)
+            tabButton(.bike)
+            tabButton(.screen)
+            centerBlueCircleButton
+            tabButton(.care)
+            tabButton(.account)
         }
         .frame(height: 66)
         .padding(.horizontal, 8)
         .background(
             RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(ZontesOldAppTheme.card)
+                .fill(SmartAutoTheme.card)
                 .overlay(
                     RoundedRectangle(cornerRadius: 30, style: .continuous)
                         .stroke(Color.white.opacity(0.12), lineWidth: 1)
@@ -109,18 +113,18 @@ private struct ZontesFloatingTabBar: View {
         )
     }
 
-    private func tabItem(_ tab: ZontesMainTab) -> some View {
-        let isSelected = (selectedTab == tab)
+    private func tabButton(_ tab: SmartAutoTab) -> some View {
+        let active = (selectedTab == tab)
         return Button {
             selectedTab = tab
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: tab.outlineIcon)
-                    .font(.system(size: 20, weight: isSelected ? .semibold : .regular))
-                    .foregroundColor(isSelected ? ZontesOldAppTheme.accentBlue : .white)
+                    .font(.system(size: 20, weight: active ? .semibold : .regular))
+                    .foregroundColor(active ? SmartAutoTheme.accentBlue : .white)
                 Text(tab.title)
-                    .font(.sarabun(12, weight: isSelected ? .bold : .medium))
-                    .foregroundColor(isSelected ? ZontesOldAppTheme.accentBlue : .white.opacity(0.85))
+                    .font(.sarabun(12, weight: active ? .bold : .medium))
+                    .foregroundColor(active ? SmartAutoTheme.accentBlue : .white.opacity(0.88))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -128,29 +132,26 @@ private struct ZontesFloatingTabBar: View {
         .buttonStyle(.plain)
     }
 
-    private var centerBlueCircleTab: some View {
-        let isSelected = (selectedTab == .bikeScreen)
-        return Button {
-            selectedTab = .bikeScreen
-        } label: {
-            VStack(spacing: 3) {
+    private var centerBlueCircleButton: some View {
+        Button(action: onCenterTap) {
+            VStack(spacing: 2) {
                 ZStack {
                     Circle()
-                        .fill(ZontesOldAppTheme.accentBlue)
+                        .fill(isStreaming ? Color.green : SmartAutoTheme.accentBlue)
                         .frame(width: 64, height: 64)
                         .overlay(
                             Circle()
-                                .stroke(Color.white.opacity(isSelected ? 0.9 : 0.25), lineWidth: isSelected ? 2.5 : 1)
+                                .stroke(Color.white.opacity(0.85), lineWidth: 2)
                         )
-                        .shadow(color: ZontesOldAppTheme.accentBlue.opacity(0.55), radius: 12, y: 4)
+                        .shadow(color: SmartAutoTheme.accentBlue.opacity(0.55), radius: 12, y: 4)
 
-                    Image(systemName: ZontesMainTab.bikeScreen.outlineIcon)
+                    Image(systemName: isStreaming ? "display" : "dot.radiowaves.left.and.right")
                         .font(.system(size: 26, weight: .medium))
                         .foregroundColor(.white)
                 }
                 .offset(y: -18)
 
-                Text(ZontesMainTab.bikeScreen.title)
+                Text(isStreaming ? "กำลังส่ง" : SmartAutoTab.quickCast.title)
                     .font(.sarabun(12, weight: .bold))
                     .foregroundColor(.white)
                     .offset(y: -14)
@@ -161,434 +162,480 @@ private struct ZontesFloatingTabBar: View {
     }
 }
 
-// MARK: - 4. HomeView (พื้นดำ หัวข้อใหญ่ซ้าย ป้ายเวอร์ชัน Bundle ปุ่มฟ้าเต็มความกว้าง)
+// MARK: - 4. Tab 1: "รถ" (หน้าแรก — หัวข้อใหญ่ซ้าย ปุ่มฟ้าใหญ่เต็มความกว้าง การ์ดเรียงลงมา)
 
-struct HomeView: View {
-    @ObservedObject var hub: ZontesAppHub
-    let onOpenBikeScreen: () -> Void
+private struct BikeHomeTabView: View {
+    @ObservedObject var session: PXCSession
+    @ObservedObject var subsystems: ZontesSubsystemsStore
+    let onOpenScreenTab: () -> Void
 
-    public var body: some View {
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                sarabunHeader(
-                    title: "ZontesDash",
-                    subtitle: "\(hub.vehicleInfo.modelName) • \(hub.vehicleInfo.engineCode)"
+                SmartAutoHeader(
+                    title: "รถของฉัน",
+                    subtitle: "\(subsystems.bikeModel) • \(subsystems.engineCode)"
                 )
 
-                ZontesPrimaryBlueButton(
-                    title: hub.isPXCStreaming ? "กำลังส่งภาพขึ้นจอรถ (\(hub.framesSentCount) เฟรม)" : "เชื่อมต่อและส่งภาพขึ้นจอรถ",
-                    systemImage: hub.isPXCStreaming ? "checkmark.circle" : "display"
+                SmartAutoBlueButton(
+                    title: session.isRunning ? "กำลังเชื่อมต่อจอรถ (\(session.framesSent) เฟรม)" : "เริ่มส่งภาพขึ้นจอรถ",
+                    icon: session.isRunning ? "checkmark.circle" : "display",
+                    isDestructive: false
                 ) {
-                    onOpenBikeScreen()
+                    if !session.isRunning { session.start() }
+                    onOpenScreenTab()
                 }
 
-                // การ์ดที่ 1: ภาพจอ PXC + CAR_DATA APPSTATUS
-                ZontesDarkCard {
+                // การ์ดสถานะเชื่อมต่อและสาเหตุล่าสุด
+                SmartAutoCard {
                     HStack {
-                        Label("ภาพจอ TFT (PXC)", systemImage: "display")
+                        Label("สถานะเชื่อมต่อจอรถ (PXC)", systemImage: "display")
                             .font(.sarabun(18, weight: .bold))
                             .foregroundColor(.white)
                         Spacer()
-                        ZontesReadinessPill(readiness: .active("1280×528 @20fps"))
+                        Text(session.isRunning ? "ทำงานอยู่" : "หยุดอยู่")
+                            .font(.sarabun(13, weight: .bold))
+                            .foregroundColor(session.isRunning ? .green : .orange)
                     }
-                    Text("CAR_DATA (0x20000): \(hub.pxcSession.isCarDataOpen ? "เปิดแล้ว" : "รอเปิด") • APPSTATUS TX: \(hub.pxcSession.appStatusSentCount) / ACK: \(hub.pxcSession.appStatusAckCount)")
-                        .font(.sarabun(14, weight: .medium))
-                        .foregroundColor(.white.opacity(0.9))
-                    Text("Bluetooth: \(hub.pxcSession.bluetoothGate.summaryTH)")
+                    Text("สถานะ: \(session.statusTitle)")
+                        .font(.sarabun(16, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text("สาเหตุ/คำแนะนำ: \(session.statusReason)")
                         .font(.sarabun(14, weight: .regular))
-                        .foregroundColor(hub.pxcSession.bluetoothGate.isAnyBluetoothConnected ? .green : .orange)
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                    Divider().background(Color.white.opacity(0.12))
+                    HStack {
+                        statusChip("CAR_DATA", session.isCarDataOpen ? "เปิด" : "ปิด", session.isCarDataOpen ? .green : .gray)
+                        statusChip("APPSTATUS", "\(session.appStatusSentCount)/\(session.appStatusAckCount)", .cyan)
+                        statusChip("เฟรม", "\(session.framesSent)", .blue)
+                    }
                 }
 
-                // การ์ดที่ 2: PKE AT
-                ZontesDarkCard {
+                // การ์ดสถานะตัวควบคุมรถ (ปิดปุ่มที่ยังไม่มีหลักฐานพร้อมบอกเหตุ)
+                SmartAutoCard {
                     HStack {
-                        Label("กุญแจอัจฉริยะ PKE (AT)", systemImage: "key")
+                        Label("ตัวควบคุมรถ (PKE)", systemImage: "key")
                             .font(.sarabun(18, weight: .bold))
                             .foregroundColor(.white)
                         Spacer()
-                        ZontesReadinessPill(readiness: .partial("10,001,7 & 10,008"))
+                        SmartAutoStatusPill(readiness: subsystems.pkeStatus)
                     }
-                    HStack(spacing: 10) {
-                        Button("Handshake 10,001,7") { hub.pkeClient.sendHandshake10001_7() }
-                            .font(.sarabun(14, weight: .semibold))
-                            .buttonStyle(.borderedProminent)
-                            .tint(ZontesOldAppTheme.accentBlue)
-                        Button("อ่าน 10,008") { hub.pkeClient.sendStatusQuery10008() }
-                            .font(.sarabun(14, weight: .semibold))
-                            .buttonStyle(.bordered)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        disabledStatusButton("ล็อกรถ", "lock")
+                        disabledStatusButton("ปลดล็อก", "lock.open")
+                        disabledStatusButton("เปิดเบาะ", "chair.lounge")
+                        disabledStatusButton("เปิดฝาถัง", "fuelpump")
                     }
-                    Text("ปุ่มล็อก/ปลดล็อก/เบาะ/ฝาถังปิดไว้จนกว่าจะจับรหัสคำสั่งจริงจากรถได้")
+                    Text(subsystems.pkeStatus.reason)
                         .font(.sarabun(13, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
+                        .foregroundColor(SmartAutoTheme.textSecondary)
                 }
 
-                // การ์ดที่ 3: ลมยาง TPMS
-                ZontesDarkCard {
+                // การ์ด CarPlay ผ่านมือถือ & ปุ่มแฮนด์
+                SmartAutoCard {
                     HStack {
-                        Label("ลมยาง (TPMS)", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                        Label("CarPlay & ปุ่มแฮนด์", systemImage: "iphone.radiowaves.left.and.right")
                             .font(.sarabun(18, weight: .bold))
                             .foregroundColor(.white)
                         Spacer()
-                        ZontesReadinessPill(readiness: hub.tpms.readiness)
+                        SmartAutoStatusPill(readiness: subsystems.carPlayStatus)
                     }
-                    HStack(spacing: 12) {
-                        tireMiniBox(title: "ล้อหน้า", reading: hub.tpms.front)
-                        tireMiniBox(title: "ล้อหลัง", reading: hub.tpms.rear)
-                    }
-                    Text(hub.tpms.readiness.reasonText)
-                        .font(.sarabun(13, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                }
-
-                // การ์ดที่ 4: กล้องหลัง DVR=3 & ปุ่มแฮนด์
-                ZontesDarkCard {
-                    HStack {
-                        Label("กล้องหลัง (DVR=3) & ปุ่มแฮนด์", systemImage: "video")
-                            .font(.sarabun(18, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        ZontesReadinessPill(readiness: hub.rearCamera.readiness)
-                    }
-                    Text("• กล้องหลัง: \(hub.rearCamera.readiness.reasonText)")
+                    Text("• CarPlay: \(subsystems.carPlayStatus.reason)")
                         .font(.sarabun(14, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                    Text("• ปุ่มแฮนด์: \(hub.handlebar.readiness.reasonText)")
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                    Text("• ปุ่มแฮนด์: \(subsystems.handlebarStatus.reason)")
                         .font(.sarabun(14, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
+                        .foregroundColor(SmartAutoTheme.textSecondary)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 110)
         }
-        .background(ZontesOldAppTheme.background)
+        .background(SmartAutoTheme.bg)
     }
 
-    private func tireMiniBox(title: String, reading: ZontesTireReading) -> some View {
+    private func statusChip(_ label: String, _ value: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.sarabun(11, weight: .medium))
+                .foregroundColor(SmartAutoTheme.textSecondary)
+            Text(value)
+                .font(.sarabun(15, weight: .bold))
+                .foregroundColor(tint)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Color.white.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func disabledStatusButton(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+            Text(title)
+                .font(.sarabun(15, weight: .semibold))
+        }
+        .foregroundColor(.white.opacity(0.45))
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - 5. Tab 2: "จอรถ" (เริ่ม/หยุดส่งภาพ, สถานะ/สาเหตุ, ปุ่มคัดลอกบันทึก)
+
+private struct BikeScreenTabView: View {
+    @ObservedObject var session: PXCSession
+    @ObservedObject var subsystems: ZontesSubsystemsStore
+    @State private var copiedNotice: Bool = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SmartAutoHeader(
+                    title: "จอรถ",
+                    subtitle: "PXC 1280×528 • 20fps • 3000kbps • ch \(subsystems.pxcChannel)"
+                )
+
+                SmartAutoBlueButton(
+                    title: session.isRunning ? "หยุดส่งภาพขึ้นจอรถ" : "เริ่มส่งภาพขึ้นจอรถ",
+                    icon: session.isRunning ? "stop.circle" : "play.circle",
+                    isDestructive: session.isRunning
+                ) {
+                    if session.isRunning { session.stop() } else { session.start() }
+                }
+
+                // การ์ดสถานะ & สาเหตุแบบละเอียด
+                SmartAutoCard {
+                    HStack {
+                        Text("สถานะเซสชัน PXC")
+                            .font(.sarabun(18, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Text(session.isRunning ? "กำลังส่ง" : "หยุดอยู่")
+                            .font(.sarabun(14, weight: .bold))
+                            .foregroundColor(session.isRunning ? .green : .orange)
+                    }
+                    infoLine("สถานะ", session.statusTitle)
+                    infoLine("สาเหตุ", session.statusReason)
+                    infoLine("เหตุการณ์ล่าสุด", session.lastEvent)
+                    infoLine("เฟรมที่ส่งแล้ว", "\(session.framesSent)")
+                    infoLine("CAR_DATA (0x20000)", session.isCarDataOpen ? "เปิดแล้ว" : "ยังไม่เปิด")
+                    infoLine("APPSTATUS (0x20020)", "TX \(session.appStatusSentCount) • ACK \(session.appStatusAckCount) • ขนาดจอ \(session.activeAppStatusDimensions)")
+                    infoLine("CHECK_SN (0x201C0)", session.checkSNSentOnCarData ? "ส่งบน CAR_DATA แล้ว" : "รอส่ง")
+                    infoLine("OEM Time (0x10451)", "ตอบแล้ว \(session.timeSyncReplyCount) ครั้ง")
+                    infoLine("Bluetooth", session.isBluetoothConnected ? "เชื่อมต่อแล้ว" : "ยังไม่พบการเชื่อมต่อ")
+
+                    Toggle("ส่งภาพแถบสี Test Pattern ขึ้นจอรถ", isOn: $session.useColorBarsOverlay)
+                        .font(.sarabun(15, weight: .medium))
+                        .padding(.top, 4)
+                }
+
+                // การ์ดบันทึกการทำงาน + ปุ่มคัดลอกบันทึก (ใช้ได้จริง)
+                SmartAutoCard {
+                    HStack {
+                        Text("บันทึกวินิจฉัย (\(session.lines.count))")
+                            .font(.sarabun(18, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Button {
+                            UIPasteboard.general.string = session.exportText
+                            copiedNotice = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                                copiedNotice = false
+                            }
+                        } label: {
+                            Label(copiedNotice ? "คัดลอกแล้ว" : "คัดลอกบันทึก", systemImage: copiedNotice ? "checkmark" : "doc.on.doc")
+                                .font(.sarabun(14, weight: .bold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(copiedNotice ? .green : SmartAutoTheme.accentBlue)
+
+                        Button("ล้าง") { session.clearLogs() }
+                            .font(.sarabun(14, weight: .semibold))
+                            .foregroundColor(.red)
+                    }
+
+                    if session.lines.isEmpty {
+                        Text("ยังไม่มีบันทึก — กดปุ่มฟ้าด้านบนเพื่อเริ่มเซสชันและเก็บ log")
+                            .font(.sarabun(14, weight: .regular))
+                            .foregroundColor(SmartAutoTheme.textSecondary)
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(session.lines.prefix(40).enumerated()), id: \.offset) { _, line in
+                                Text(line)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundColor(.white.opacity(0.9))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 110)
+        }
+        .background(SmartAutoTheme.bg)
+    }
+
+    private func infoLine(_ key: String, _ val: String) -> some View {
+        HStack(alignment: .top) {
+            Text(key)
+                .font(.sarabun(14, weight: .medium))
+                .foregroundColor(SmartAutoTheme.textSecondary)
+            Spacer()
+            Text(val)
+                .font(.sarabun(14, weight: .semibold))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+// MARK: - 6. Tab 4: "ดูแลรถ" (กล้องหลัง/มุมอับ, ลมยาง, ข้อมูลรถ)
+
+private struct BikeCareTabView: View {
+    @ObservedObject var session: PXCSession
+    @ObservedObject var subsystems: ZontesSubsystemsStore
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SmartAutoHeader(
+                    title: "ดูแลรถ",
+                    subtitle: "กล้องหลัง • ลมยาง • ข้อมูลตัวรถ"
+                )
+
+                // การ์ดกล้องหลัง & เตือนมุมอับ
+                SmartAutoCard {
+                    HStack {
+                        Label("กล้องหลัง & เตือนมุมอับ", systemImage: "video")
+                            .font(.sarabun(18, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        SmartAutoStatusPill(readiness: subsystems.rearCameraStatus)
+                    }
+                    if let player = subsystems.rearCameraPlayer {
+                        VideoPlayer(player: player)
+                            .frame(height: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    TextField("วาง URL สตรีมจริงของ DVR=3 (ไม่เดาอัตโนมัติ)", text: $subsystems.rearCameraURLInput)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.sarabun(14, weight: .regular))
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    HStack(spacing: 10) {
+                        Button("เปิดดูจาก URL จริง") { subsystems.openVerifiedRearCameraURL() }
+                            .font(.sarabun(14, weight: .bold))
+                            .buttonStyle(.borderedProminent)
+                            .tint(SmartAutoTheme.accentBlue)
+                        if subsystems.rearCameraPlayer != nil {
+                            Button("หยุด") { subsystems.stopRearCamera() }
+                                .font(.sarabun(14, weight: .semibold))
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    Text(subsystems.rearCameraNote)
+                        .font(.sarabun(13, weight: .regular))
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                }
+
+                // การ์ดลมยาง TPMS
+                SmartAutoCard {
+                    HStack {
+                        Label("ลมยาง (TPMS)", systemImage: "gauge.with.dots.needle.bottom.50percent")
+                            .font(.sarabun(18, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        SmartAutoStatusPill(readiness: subsystems.tpmsStatus)
+                    }
+                    HStack(spacing: 12) {
+                        tireCard("ล้อหน้า", subsystems.frontTirePSI, subsystems.frontTireTemp)
+                        tireCard("ล้อหลัง", subsystems.rearTirePSI, subsystems.rearTireTemp)
+                    }
+                    Text(subsystems.tpmsStatus.reason)
+                        .font(.sarabun(13, weight: .regular))
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                }
+
+                // การ์ดข้อมูลรถ
+                SmartAutoCard {
+                    HStack {
+                        Label("ข้อมูลรถ", systemImage: "info.circle")
+                            .font(.sarabun(18, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        SmartAutoStatusPill(readiness: subsystems.vehicleInfoStatus)
+                    }
+                    row("รุ่นรถ", subsystems.bikeModel)
+                    row("รหัสเครื่องยนต์", subsystems.engineCode)
+                    row("PXC Channel", subsystems.pxcChannel)
+                    row("วง Wi-Fi รถ", subsystems.wifiSubnet)
+                    Text(subsystems.vehicleInfoStatus.reason)
+                        .font(.sarabun(13, weight: .regular))
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 110)
+        }
+        .background(SmartAutoTheme.bg)
+    }
+
+    private func tireCard(_ title: String, _ psi: String, _ temp: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.sarabun(13, weight: .medium))
-                .foregroundColor(ZontesOldAppTheme.textSecondary)
-            Text(reading.psiText)
+                .foregroundColor(SmartAutoTheme.textSecondary)
+            Text(psi)
                 .font(.sarabun(20, weight: .bold))
                 .foregroundColor(.white)
-            Text(reading.tempText)
+            Text(temp)
                 .font(.sarabun(13, weight: .regular))
-                .foregroundColor(ZontesOldAppTheme.textSecondary)
+                .foregroundColor(SmartAutoTheme.textSecondary)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
+
+    private func row(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).font(.sarabun(15, weight: .regular)).foregroundColor(SmartAutoTheme.textSecondary)
+            Spacer()
+            Text(v).font(.sarabun(15, weight: .semibold)).foregroundColor(.white)
+        }
+    }
 }
 
-// MARK: - 5. Tab กลาง: หน้า "จอรถ"
+// MARK: - 7. Tab 5: "บัญชี" (ตั้งค่า Wi-Fi รถ, สแกน QR + เลือกรูป QR, เวอร์ชันจาก Bundle)
 
-struct ZontesBikeScreenTabView: View {
-    @ObservedObject var hub: ZontesAppHub
+private struct AccountAndSetupTabView: View {
+    @ObservedObject var session: PXCSession
+    @ObservedObject var subsystems: ZontesSubsystemsStore
 
-    public var body: some View {
+    @State private var showCameraQR = false
+    @State private var selectedPhotoItem: PhotosPickerItem? = nil
+
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                sarabunHeader(
-                    title: "จอรถ",
-                    subtitle: "PXC 1280×528 • 20fps • 3000kbps • APPSTATUS 0x20020"
+                SmartAutoHeader(
+                    title: "บัญชีและตั้งค่า",
+                    subtitle: "ZontesDash \(Bundle.main.zontesVersionDisplay)"
                 )
 
-                ZontesPrimaryBlueButton(
-                    title: hub.isPXCStreaming ? "หยุดส่งภาพขึ้นจอรถ" : "เริ่มส่งภาพขึ้นจอรถ (1280×528)",
-                    systemImage: hub.isPXCStreaming ? "stop.circle" : "play.circle",
-                    isDestructive: hub.isPXCStreaming
-                ) {
-                    hub.togglePXCStream()
-                }
-
-                ZontesDarkCard {
-                    HStack {
-                        Text("สถานะสตรีม PXC")
-                            .font(.sarabun(18, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        Text(hub.isPXCStreaming ? "กำลังส่ง • \(hub.framesSentCount) เฟรม" : "หยุดอยู่")
-                            .font(.sarabun(14, weight: .bold))
-                            .foregroundColor(hub.isPXCStreaming ? .green : ZontesOldAppTheme.textSecondary)
-                    }
-                    Text("วง Wi-Fi รถ: \(hub.vehicleInfo.wifiSubnet)  |  พอร์ต: \(hub.vehicleInfo.pxcPorts)")
-                        .font(.sarabun(13, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                }
-
-                AppVersionBadge()
-
-                ZontesDarkCard {
-                    HStack {
-                        Text("บันทึกสตรีมล่าสุด")
-                            .font(.sarabun(18, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        Button("คัดลอกบันทึก") { UIPasteboard.general.string = hub.pxcSession.exportText }
-                        Button("ล้าง") { hub.recentPXCLogs.removeAll() }
-                            .font(.sarabun(14, weight: .semibold))
-                            .foregroundColor(ZontesOldAppTheme.accentBlue)
-                    }
-                    if hub.recentPXCLogs.isEmpty {
-                        Text("ยังไม่มีบันทึก — กดปุ่มฟ้าด้านบนเพื่อเริ่มเปิดพอร์ต 10920")
-                            .font(.sarabun(14, weight: .regular))
-                            .foregroundColor(ZontesOldAppTheme.textSecondary)
-                    } else {
-                        LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(Array(hub.recentPXCLogs.prefix(25).enumerated()), id: \.offset) { _, line in
-                                Text(line)
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.88))
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 110)
-        }
-        .background(ZontesOldAppTheme.background)
-    }
-}
-
-// MARK: - 6. Tab 2: ข้อมูลรถ + PKE AT
-
-struct ZontesVehicleAndPKETabView: View {
-    @ObservedObject var hub: ZontesAppHub
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                sarabunHeader(title: "ข้อมูลรถ", subtitle: hub.vehicleInfo.modelName)
-
-                ZontesPrimaryBlueButton(
-                    title: "ส่ง Handshake PKE (10,001,7)",
-                    systemImage: "key.radiowaves.forward"
-                ) {
-                    hub.pkeClient.sendHandshake10001_7()
-                }
-
-                ZontesDarkCard {
-                    HStack {
-                        Text("ข้อมูลตัวรถ & Telemetry")
-                            .font(.sarabun(18, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        ZontesReadinessPill(readiness: hub.vehicleInfo.readiness)
-                    }
-                    infoRow("รุ่นรถ", hub.vehicleInfo.modelName)
-                    infoRow("รหัสเครื่องยนต์", hub.vehicleInfo.engineCode)
-                    infoRow("10,008 field1 (ดิบ)", hub.vehicleInfo.raw10008Field1)
-                    infoRow("10,008 field2 (ดิบ)", hub.vehicleInfo.raw10008Field2)
-                    infoRow("เลขไมล์ / น้ำมัน / วัดรอบ", "\(hub.vehicleInfo.odometerKm) / \(hub.vehicleInfo.fuelLevel) / \(hub.vehicleInfo.rpmText)")
-                    Text(hub.vehicleInfo.readiness.reasonText)
-                        .font(.sarabun(13, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                }
-
-                ZontesDarkCard {
-                    ZontesPKEATView(client: hub.pkeClient)
-                        .frame(minHeight: 420)
-                }
-
-                ZontesDarkCard {
-                    HStack {
-                        Label("ปุ่มแฮนด์ Joystick", systemImage: "gamecontroller")
-                            .font(.sarabun(18, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        ZontesReadinessPill(readiness: hub.handlebar.readiness)
-                    }
-                    Text(hub.handlebar.readiness.reasonText)
-                        .font(.sarabun(14, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 110)
-        }
-        .background(ZontesOldAppTheme.background)
-    }
-
-    private func infoRow(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.sarabun(15, weight: .regular))
-                .foregroundColor(ZontesOldAppTheme.textSecondary)
-            Spacer()
-            Text(value)
-                .font(.sarabun(15, weight: .semibold))
-                .foregroundColor(.white)
-        }
-    }
-}
-
-// MARK: - 7. Tab 4: กล้องหลัง
-
-struct ZontesRearCameraTabView: View {
-    @ObservedObject var camera: ZontesRearCameraManager
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                sarabunHeader(title: "กล้องหลัง", subtitle: "DVR=3 • วง Wi-Fi รถ 192.168.3.x")
-
-                ZontesPrimaryBlueButton(
-                    title: camera.isPlaying ? "หยุดภาพกล้องหลัง" : "เปิดสตรีมจาก URL จริง",
-                    systemImage: camera.isPlaying ? "stop.circle" : "video",
-                    isDestructive: camera.isPlaying
-                ) {
-                    if camera.isPlaying { camera.stopStream() } else { camera.openVerifiedStream() }
-                }
-
-                ZontesDarkCard {
-                    HStack {
-                        Text("สถานะระบบกล้อง DVR")
-                            .font(.sarabun(18, weight: .bold))
-                            .foregroundColor(.white)
-                        Spacer()
-                        ZontesReadinessPill(readiness: camera.readiness)
-                    }
-
-                    if let player = camera.player {
-                        VideoPlayer(player: player)
-                            .frame(height: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    } else {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white.opacity(0.05))
-                            .frame(height: 190)
-                            .overlay(
-                                VStack(spacing: 8) {
-                                    Image(systemName: "video.slash")
-                                        .font(.system(size: 36))
-                                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                                    Text("รอ RTSP/HTTP URL จริงของ JC_368GV25_*")
-                                        .font(.sarabun(15, weight: .semibold))
-                                        .foregroundColor(.white)
-                                }
-                            )
-                    }
-
-                    TextField("วาง URL สตรีมจริงที่จับได้ (ไม่เดาอัตโนมัติ)", text: $camera.verifiedStreamURLString)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.sarabun(14, weight: .regular))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-
-                    Text(camera.statusNote)
-                        .font(.sarabun(13, weight: .regular))
-                        .foregroundColor(ZontesOldAppTheme.textSecondary)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 110)
-        }
-        .background(ZontesOldAppTheme.background)
-    }
-}
-
-// MARK: - 8. Tab 5: ตั้งค่า
-
-struct ZontesSettingsTabView: View {
-    @ObservedObject var hub: ZontesAppHub
-    @State private var mcuKeyInput: String = ""
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                sarabunHeader(title: "ตั้งค่า", subtitle: "ZontesDash \(Bundle.main.zontesVersionDisplay)")
-
-                ZontesDarkCard {
-                    Text("ข้อมูลเวอร์ชันแอป (อ่านจาก Bundle อัตโนมัติ)")
+                // การ์ดสแกน QR + เลือกรูป QR จากคลังภาพ
+                SmartAutoCard {
+                    Label("นำเข้า QR รถ (Wi-Fi / ข้อมูลรถ)", systemImage: "qrcode.viewfinder")
                         .font(.sarabun(18, weight: .bold))
                         .foregroundColor(.white)
-                    HStack {
-                        Text("CFBundleShortVersionString")
-                            .font(.sarabun(14, weight: .regular))
-                            .foregroundColor(ZontesOldAppTheme.textSecondary)
-                        Spacer()
-                        Text(Bundle.main.zontesShortVersion)
-                            .font(.system(.body, design: .monospaced).bold())
-                            .foregroundColor(.white)
-                    }
-                    HStack {
-                        Text("CFBundleVersion")
-                            .font(.sarabun(14, weight: .regular))
-                            .foregroundColor(ZontesOldAppTheme.textSecondary)
-                        Spacer()
-                        Text(Bundle.main.zontesBuildNumber)
-                            .font(.system(.body, design: .monospaced).bold())
-                            .foregroundColor(.white)
-                    }
-                }
 
-                ZontesDarkCard {
-                    Text("คีย์ MCU (Hex 32 ตัว / 16 ไบต์)")
-                        .font(.sarabun(18, weight: .bold))
-                        .foregroundColor(.white)
-                    SecureField("วางคีย์ MCU 32-hex (เก็บใน Keychain ไม่ลง log)", text: $mcuKeyInput)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.sarabun(14, weight: .regular))
-                    HStack {
-                        Button("บันทึกคีย์ลง Keychain") {
-                            hub.pkeClient.saveMCUKeyFromHex32(mcuKeyInput)
-                            mcuKeyInput = ""
+                    HStack(spacing: 10) {
+                        Button {
+                            showCameraQR = true
+                        } label: {
+                            Label("สแกนด้วยกล้อง", systemImage: "camera")
+                                .font(.sarabun(15, weight: .bold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .font(.sarabun(14, weight: .semibold))
                         .buttonStyle(.borderedProminent)
-                        .tint(ZontesOldAppTheme.accentBlue)
+                        .tint(SmartAutoTheme.accentBlue)
 
-                        if hub.pkeClient.hasMCUKey {
-                            Button("ลบคีย์", role: .destructive) {
-                                hub.pkeClient.clearMCUKey()
-                            }
-                            .font(.sarabun(14, weight: .semibold))
-                            .buttonStyle(.bordered)
+                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                            Label("เลือกรูป QR", systemImage: "photo")
+                                .font(.sarabun(15, weight: .bold))
+                                .frame(maxWidth: .infinity, minHeight: 44)
                         }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if let msg = subsystems.lastQRImportMessage {
+                        Text(msg)
+                            .font(.sarabun(13, weight: .medium))
+                            .foregroundColor(.green)
                     }
                 }
 
-                ZontesDarkCard {
-                    Text("PXC Identity (wake probe & CLIENT_INFO)")
+                // การ์ดตั้งค่า Wi-Fi รถ (192.168.3.x)
+                SmartAutoCard {
+                    Label("ตั้งค่า Wi-Fi รถ (192.168.3.x)", systemImage: "wifi")
                         .font(.sarabun(18, weight: .bold))
                         .foregroundColor(.white)
-                    TextField("package_name", text: $hub.pxcSession.clientPackageName)
+
+                    TextField("SSID Wi-Fi รถ", text: $subsystems.wifi.ssid)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 14, design: .monospaced))
+                        .font(.sarabun(15, weight: .regular))
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
+
+                    SecureField("รหัสผ่าน Wi-Fi รถ", text: $subsystems.wifi.password)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.sarabun(15, weight: .regular))
+
+                    SmartAutoBlueButton(
+                        title: subsystems.wifi.isJoining ? "กำลังเกาะ Wi-Fi รถ..." : "เกาะ Wi-Fi รถ",
+                        icon: "wifi"
+                    ) {
+                        subsystems.wifi.joinBikeWiFi()
+                    }
+
+                    Text("รุ่น: \(subsystems.wifi.bikeMachineType) • DVR: \(subsystems.wifi.dvrFlag)")
+                        .font(.sarabun(13, weight: .regular))
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                    Text(subsystems.wifi.statusText)
+                        .font(.sarabun(13, weight: .regular))
+                        .foregroundColor(SmartAutoTheme.textSecondary)
+                }
+
+                // การ์ดข้อมูลเวอร์ชันจาก Bundle (ห้ามเขียนเลขตายตัว)
+                SmartAutoCard {
+                    Label("ข้อมูลแอป (อ่านจาก Bundle)", systemImage: "app.badge")
+                        .font(.sarabun(18, weight: .bold))
+                        .foregroundColor(.white)
+                    HStack {
+                        Text("CFBundleShortVersionString").font(.sarabun(14, weight: .regular)).foregroundColor(SmartAutoTheme.textSecondary)
+                        Spacer()
+                        Text(Bundle.main.zontesShortVersion).font(.sarabun(15, weight: .bold)).foregroundColor(.white)
+                    }
+                    HStack {
+                        Text("CFBundleVersion").font(.sarabun(14, weight: .regular)).foregroundColor(SmartAutoTheme.textSecondary)
+                        Spacer()
+                        Text(Bundle.main.zontesBuildNumber).font(.sarabun(15, weight: .bold)).foregroundColor(.white)
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 110)
         }
-        .background(ZontesOldAppTheme.background)
-    }
-}
-
-// MARK: - Helper Header (Sarabun Bold 34pt + AppVersionBadge จาก Bundle)
-
-private func sarabunHeader(title: String, subtitle: String? = nil) -> some View {
-    HStack(alignment: .firstTextBaseline) {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.sarabun(34, weight: .bold))
-                .foregroundColor(.white)
-            if let sub = subtitle {
-                Text(sub)
-                    .font(.sarabun(15, weight: .medium))
-                    .foregroundColor(ZontesOldAppTheme.textSecondary)
+        .background(SmartAutoTheme.bg)
+        .sheet(isPresented: $showCameraQR) {
+            ZontesCameraQRScannerSheet { raw in
+                showCameraQR = false
+                let summary = ZontesQRDecoder.process(rawPayload: raw, into: subsystems.wifi)
+                subsystems.lastQRImportMessage = summary.messageTH
+            } onCancel: {
+                showCameraQR = false
             }
         }
-        Spacer()
-        AppVersionBadge()
+        .onChange(of: selectedPhotoItem) { newItem in
+            guard let item = newItem else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let img = UIImage(data: data),
+                   let qrText = ZontesQRDecoder.detectQRString(in: img) {
+                    let summary = ZontesQRDecoder.process(rawPayload: qrText, into: subsystems.wifi)
+                    subsystems.lastQRImportMessage = summary.messageTH
+                } else {
+                    subsystems.lastQRImportMessage = "ไม่พบ QR Code ในรูปที่เลือก"
+                }
+            }
+        }
     }
 }
