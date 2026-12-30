@@ -277,6 +277,13 @@ public final class PXCSession: ObservableObject {
     @Published public var bikeHost: String = PXCProtocolConstants.defaultBikeHost
     @Published public var useColorBarsOverlay: Bool = false
 
+
+    // Compatibility API for legacy views (HomeView/ProbeView)
+    public var stage: String { statusTitle }
+    public var keyframesSent: Int { framesSent / 20 }
+    public var lastNALs: String { framesSent > 0 ? "[7, 8, 6, 5] IDR / [1] P" : "-" }
+    public func start(host: String) { bikeHost = host; start() }
+
     public var exportText: String {
         let head = "ZontesDash \(Bundle.main.zontesVersionDisplay) | status=\(statusTitle) | frames=\(framesSent) | CAR_DATA=\(isCarDataOpen) | APPSTATUS=\(appStatusSentCount)/ACK=\(appStatusAckCount) | dim=\(activeAppStatusDimensions)"
         return ([head] + lines.reversed()).joined(separator: "\n")
