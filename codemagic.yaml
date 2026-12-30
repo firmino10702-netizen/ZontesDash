@@ -61,9 +61,11 @@ workflows:
           xcrun simctl list devices available | head -40
       - name: Run simulator tests
         script: |
+          SIM_ID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Simulator: $SIM_ID"
           xcodebuild test \
             -project ZontesDash.xcodeproj \
             -scheme ZontesDash \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath build-sim \
             CODE_SIGNING_ALLOWED=NO
