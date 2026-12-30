@@ -58,5 +58,7 @@
         <string>Sarabun-SemiBold.ttf</string>
         <string>Sarabun-Bold.ttf</string>
     </array>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>ใช้เลือกรูป QR Code จากคลังภาพเพื่อนำเข้าข้อมูล Wi-Fi รถหรือคีย์ MCU</string>
 </dict>
 </plist>
