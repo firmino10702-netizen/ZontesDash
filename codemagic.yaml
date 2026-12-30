@@ -82,5 +82,11 @@ workflows:
           mkdir -p screenshots
           xcrun simctl io "$SIM_ID" screenshot screenshots/zontesdash-home.png
           ls -lh screenshots/
+          git config user.email "ci@zontesdash.local"
+          git config user.name "ZontesDash CI"
+          git checkout -B simulator-screenshots
+          git add -f screenshots/zontesdash-home.png
+          git commit -m "Simulator screenshot" || true
+          git push -f origin simulator-screenshots || echo "PUSH_FAILED"
     artifacts:
       - screenshots/*.png
