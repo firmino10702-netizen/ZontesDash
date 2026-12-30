@@ -42,3 +42,28 @@ workflows:
           ls -lh ZontesDash-unsigned.ipa
     artifacts:
       - ZontesDash-unsigned.ipa
+
+  ios-simulator-test:
+    name: ZontesDash iOS Simulator Test
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+      - name: Generate Xcode project
+        script: |
+          xcodegen generate
+      - name: List simulators
+        script: |
+          xcrun simctl list devices available | head -40
+      - name: Run simulator tests
+        script: |
+          xcodebuild test \
+            -project ZontesDash.xcodeproj \
+            -scheme ZontesDash \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO

@@ -37,3 +37,23 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.zontesdash.app.broadcast
         MARKETING_VERSION: "2.9.0"
         CURRENT_PROJECT_VERSION: "20"
+  ZontesDashTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ZontesDashTests
+    dependencies:
+      - target: ZontesDash
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.zontesdash.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  ZontesDash:
+    build:
+      targets:
+        ZontesDash: all
+        ZontesDashTests: [test]
+    test:
+      targets:
+        - ZontesDashTests
