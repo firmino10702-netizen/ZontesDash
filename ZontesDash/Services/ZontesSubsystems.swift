@@ -289,7 +289,7 @@ private struct CameraQRRepresentable: UIViewControllerRepresentable {
 
 @MainActor
 public final class ZontesSubsystemsStore: ObservableObject {
-    public let wifi = ZontesWiFiManager()
+    public var wifi = ZontesWiFiManager()
 
     // ข้อมูลรถที่ยืนยันแล้ว
     public let bikeModel = "Zontes 368G ETC 2026 (v2)"
